@@ -24,7 +24,7 @@ from .schemas import (
     GoogleCalendarStatus,
 )
 from .auth import hash_password, verify_password, create_access_token, get_current_user
-from .store import load_data, save_data, find_user_by_username
+from .store import init_database, load_data, transaction, find_user_by_username
 from .config import cors_origins
 from .helpers import (
     ensure_admin_user, user_public, is_admin, require_admin,
@@ -33,6 +33,7 @@ from .helpers import (
     resolve_participant_user_ids, now_iso, find_proposal, close_proposal_if_all_voted,
     close_proposal_record, proposal_outcome, require_proposal_closer, require_proposal_manager
 )
+from .calendar_sync import calendar_lock, remove_proposal_events, sync_proposal, user_calendar
 from .google_calendar import (
     CalendarConfigurationError,
     CalendarIntegrationError,
@@ -54,6 +55,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 def startup() -> None:
+    init_database()
     ensure_admin_user()
 
 
@@ -64,19 +66,17 @@ def root():
 
 @app.post("/auth/register", response_model=UserOut)
 def register(data: UserCreate):
-    store = load_data()
-    if any(u["username"] == data.username for u in store["users"]):
-        raise HTTPException(status_code=409, detail="Username already exists")
-
-    user = {
-        "id": store["next_user_id"],
-        "username": data.username,
-        "password_hash": hash_password(data.password),
-        "is_admin": False,
-    }
-    store["next_user_id"] += 1
-    store["users"].append(user)
-    save_data(store)
+    password_hash = hash_password(data.password)
+    with transaction() as store:
+        ensure_unique_username(store, data.username)
+        user = {
+            "id": store["next_user_id"],
+            "username": data.username,
+            "password_hash": password_hash,
+            "is_admin": False,
+        }
+        store["next_user_id"] += 1
+        store["users"].append(user)
     return user_public(user)
 
 
@@ -119,11 +119,10 @@ def connect_google_calendar(current_user: dict = Depends(get_current_user)):
     except CalendarConfigurationError as exc:
         raise calendar_error_as_http(exc)
 
-    store = load_data()
-    user = find_user_by_id(store, current_user["id"])
     state_record = google_calendar.create_oauth_state()
-    user["google_calendar_oauth_state"] = state_record
-    save_data(store)
+    with transaction() as store:
+        user = find_user_by_id(store, current_user["id"])
+        user["google_calendar_oauth_state"] = state_record
 
     try:
         authorization_url = google_calendar.authorization_url(state_record["value"])
@@ -138,39 +137,38 @@ def google_calendar_callback(
     state_value: str | None = Query(default=None, alias="state"),
     error: str | None = Query(default=None),
 ):
-    store = load_data()
-    user = next(
-        (
-            item
-            for item in store["users"]
-            if google_calendar.oauth_state_is_valid(item.get("google_calendar_oauth_state"), state_value or "")
-        ),
-        None,
-    )
+    with transaction() as store:
+        user = next(
+            (
+                item
+                for item in store["users"]
+                if google_calendar.oauth_state_is_valid(item.get("google_calendar_oauth_state"), state_value or "")
+            ),
+            None,
+        )
+        if user:
+            user.pop("google_calendar_oauth_state")
     if not user:
         return calendar_callback_redirect("error")
-
-    user.pop("google_calendar_oauth_state", None)
     if error or not code:
-        save_data(store)
         return calendar_callback_redirect("cancelled")
 
     try:
-        refresh_token = google_calendar.exchange_code(code)
-        calendar = user.setdefault("google_calendar", {})
-        calendar["refresh_token"] = google_calendar.encrypt_refresh_token(refresh_token)
-        calendar.setdefault("event_links", {})
-        calendar["connected_at"] = now_iso()
-        calendar["last_error"] = None
-        calendar["last_sync_at"] = None
-        save_data(store)
-        google_calendar.sync_user(user, store["proposals"])
-        save_data(store)
+        refresh_token = google_calendar.encrypt_refresh_token(google_calendar.exchange_code(code))
+        with user_calendar(user["id"]) as (user, _):
+            calendar = user.setdefault("google_calendar", {})
+            calendar["refresh_token"] = refresh_token
+            calendar.setdefault("event_links", {})
+            calendar["connected_at"] = now_iso()
+            calendar["last_error"] = None
+            calendar["last_sync_at"] = None
+        # Saved above already, so the account stays connected if this first sync is interrupted.
+        with user_calendar(user["id"]) as (user, store):
+            google_calendar.sync_user(user, store["proposals"])
     except (CalendarConfigurationError, CalendarIntegrationError):
-        save_data(store)
         return calendar_callback_redirect("error")
 
-    return calendar_callback_redirect("sync-error" if calendar.get("last_error") else "connected")
+    return calendar_callback_redirect("sync-error" if google_calendar.status(user)["last_error"] else "connected")
 
 
 @app.post("/integrations/google-calendar/sync", response_model=GoogleCalendarStatus)
@@ -180,12 +178,10 @@ def sync_google_calendar(current_user: dict = Depends(get_current_user)):
     except CalendarConfigurationError as exc:
         raise calendar_error_as_http(exc)
 
-    store = load_data()
-    user = find_user_by_id(store, current_user["id"])
-    if not user.get("google_calendar", {}).get("refresh_token"):
-        raise HTTPException(status_code=409, detail="Google Calendar is not connected")
-    google_calendar.sync_user(user, store["proposals"])
-    save_data(store)
+    with user_calendar(current_user["id"]) as (user, store):
+        if not user.get("google_calendar", {}).get("refresh_token"):
+            raise HTTPException(status_code=409, detail="Google Calendar is not connected")
+        google_calendar.sync_user(user, store["proposals"])
     return google_calendar.status(user)
 
 
@@ -196,13 +192,8 @@ def disconnect_google_calendar(current_user: dict = Depends(get_current_user)):
     except CalendarConfigurationError as exc:
         raise calendar_error_as_http(exc)
 
-    store = load_data()
-    user = find_user_by_id(store, current_user["id"])
-    try:
+    with user_calendar(current_user["id"]) as (user, store):
         google_calendar.disconnect_user(user, store["proposals"])
-    except (CalendarConfigurationError, CalendarIntegrationError) as exc:
-        raise calendar_error_as_http(exc)
-    save_data(store)
     return google_calendar.status(user)
 
 
@@ -223,17 +214,17 @@ def create_user_by_admin(data: UserAdminCreate, current_user: dict = Depends(get
     if not username:
         raise HTTPException(status_code=400, detail="Username is required")
 
-    store = load_data()
-    ensure_unique_username(store, username)
-    user = {
-        "id": store["next_user_id"],
-        "username": username,
-        "password_hash": hash_password(data.password),
-        "is_admin": data.is_admin,
-    }
-    store["next_user_id"] += 1
-    store["users"].append(user)
-    save_data(store)
+    password_hash = hash_password(data.password)
+    with transaction() as store:
+        ensure_unique_username(store, username)
+        user = {
+            "id": store["next_user_id"],
+            "username": username,
+            "password_hash": password_hash,
+            "is_admin": data.is_admin,
+        }
+        store["next_user_id"] += 1
+        store["users"].append(user)
     return user_public(user)
 
 
@@ -244,29 +235,29 @@ def update_user_by_admin(
     current_user: dict = Depends(get_current_user),
 ):
     require_admin(current_user)
-    store = load_data()
-    user = find_user_by_id(store, user_id)
+    password_hash = hash_password(data.password) if data.password else None
+    with transaction() as store:
+        user = find_user_by_id(store, user_id)
 
-    if data.username is not None:
-        username = data.username.strip()
-        if not username:
-            raise HTTPException(status_code=400, detail="Username is required")
-        if user_id == current_user["id"] and username != user["username"]:
-            raise HTTPException(status_code=400, detail="Cannot rename your own account while logged in")
-        ensure_unique_username(store, username, except_user_id=user_id)
-        user["username"] = username
+        if data.username is not None:
+            username = data.username.strip()
+            if not username:
+                raise HTTPException(status_code=400, detail="Username is required")
+            if user_id == current_user["id"] and username != user["username"]:
+                raise HTTPException(status_code=400, detail="Cannot rename your own account while logged in")
+            ensure_unique_username(store, username, except_user_id=user_id)
+            user["username"] = username
 
-    if data.password:
-        user["password_hash"] = hash_password(data.password)
+        if password_hash:
+            user["password_hash"] = password_hash
 
-    if data.is_admin is not None:
-        if user_id == current_user["id"] and not data.is_admin:
-            raise HTTPException(status_code=400, detail="Cannot remove admin role from your own account")
-        if user.get("is_admin") and not data.is_admin and admin_count(store) <= 1:
-            raise HTTPException(status_code=400, detail="Cannot remove the last admin")
-        user["is_admin"] = data.is_admin
+        if data.is_admin is not None:
+            if user_id == current_user["id"] and not data.is_admin:
+                raise HTTPException(status_code=400, detail="Cannot remove admin role from your own account")
+            if user.get("is_admin") and not data.is_admin and admin_count(store) <= 1:
+                raise HTTPException(status_code=400, detail="Cannot remove the last admin")
+            user["is_admin"] = data.is_admin
 
-    save_data(store)
     return user_public(user)
 
 
@@ -276,39 +267,37 @@ def delete_user_by_admin(user_id: int, current_user: dict = Depends(get_current_
     if user_id == current_user["id"]:
         raise HTTPException(status_code=400, detail="Cannot delete your own account")
 
-    store = load_data()
-    user = find_user_by_id(store, user_id)
-    if user.get("is_admin") and admin_count(store) <= 1:
-        raise HTTPException(status_code=400, detail="Cannot delete the last admin")
-    if user.get("google_calendar", {}).get("refresh_token"):
-        try:
-            google_calendar.disconnect_user(user, store["proposals"])
-        except (CalendarConfigurationError, CalendarIntegrationError) as exc:
-            raise calendar_error_as_http(exc)
+    # The lock makes a sync of this user finish first, so that its events are removed below.
+    with calendar_lock(user_id):
+        with transaction() as store:
+            user = find_user_by_id(store, user_id)
+            if user.get("is_admin") and admin_count(store) <= 1:
+                raise HTTPException(status_code=400, detail="Cannot delete the last admin")
+            proposals_before = store["proposals"]
 
-    store["users"] = [item for item in store["users"] if item["id"] != user_id]
-    store["busy_slots"] = [slot for slot in store["busy_slots"] if slot["user_id"] != user_id]
-    store["proposals"] = [
-        proposal
-        for proposal in store["proposals"]
-        if proposal["creator_user_id"] != user_id
-    ]
-    for proposal in store["proposals"]:
-        proposal["participant_user_ids"] = [
-            participant_id
-            for participant_id in proposal.get("participant_user_ids", [])
-            if participant_id != user_id
-        ]
-        participant_ids = set(proposal["participant_user_ids"])
-        proposal["votes"] = [
-            vote
-            for vote in proposal.get("votes", [])
-            if vote.get("user_id") in participant_ids
-        ]
-        if not participant_ids and proposal.get("status") != "closed":
-            close_proposal_record(proposal)
+            store["users"] = [item for item in store["users"] if item["id"] != user_id]
+            store["busy_slots"] = [slot for slot in store["busy_slots"] if slot["user_id"] != user_id]
+            store["proposals"] = [
+                proposal
+                for proposal in store["proposals"]
+                if proposal["creator_user_id"] != user_id
+            ]
+            for proposal in store["proposals"]:
+                proposal["participant_user_ids"] = [
+                    participant_id
+                    for participant_id in proposal.get("participant_user_ids", [])
+                    if participant_id != user_id
+                ]
+                participant_ids = set(proposal["participant_user_ids"])
+                proposal["votes"] = [
+                    vote
+                    for vote in proposal.get("votes", [])
+                    if vote.get("user_id") in participant_ids
+                ]
+                if not participant_ids and proposal.get("status") != "closed":
+                    close_proposal_record(proposal)
+        google_calendar.disconnect_user(user, proposals_before)
 
-    save_data(store)
     return {"deleted": True}
 
 
@@ -325,17 +314,16 @@ def create_busy(data: BusySlotCreate, current_user: dict = Depends(get_current_u
     if data.end_time <= data.start_time:
         raise HTTPException(status_code=400, detail="end_time must be after start_time")
 
-    store = load_data()
-    target_user_id = resolve_target_user_id(data.user_id, current_user, store, current_user["id"])
-    slot = {
-        "id": store["next_slot_id"],
-        "user_id": target_user_id,
-        "start_time": data.start_time.isoformat(),
-        "end_time": data.end_time.isoformat(),
-    }
-    store["next_slot_id"] += 1
-    store["busy_slots"].append(slot)
-    save_data(store)
+    with transaction() as store:
+        target_user_id = resolve_target_user_id(data.user_id, current_user, store, current_user["id"])
+        slot = {
+            "id": store["next_slot_id"],
+            "user_id": target_user_id,
+            "start_time": data.start_time.isoformat(),
+            "end_time": data.end_time.isoformat(),
+        }
+        store["next_slot_id"] += 1
+        store["busy_slots"].append(slot)
 
     users_by_id = {u["id"]: u for u in store["users"]}
     return slot_public(slot, users_by_id)
@@ -346,17 +334,16 @@ def update_busy(slot_id: int, data: BusySlotUpdate, current_user: dict = Depends
     if data.end_time <= data.start_time:
         raise HTTPException(status_code=400, detail="end_time must be after start_time")
 
-    store = load_data()
-    slot = next((s for s in store["busy_slots"] if s["id"] == slot_id), None)
-    if not slot:
-        raise HTTPException(status_code=404, detail="Slot not found")
-    if slot["user_id"] != current_user["id"] and not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Only admins can manage other users' busy slots")
+    with transaction() as store:
+        slot = next((s for s in store["busy_slots"] if s["id"] == slot_id), None)
+        if not slot:
+            raise HTTPException(status_code=404, detail="Slot not found")
+        if slot["user_id"] != current_user["id"] and not is_admin(current_user):
+            raise HTTPException(status_code=403, detail="Only admins can manage other users' busy slots")
 
-    slot["user_id"] = resolve_target_user_id(data.user_id, current_user, store, slot["user_id"])
-    slot["start_time"] = data.start_time.isoformat()
-    slot["end_time"] = data.end_time.isoformat()
-    save_data(store)
+        slot["user_id"] = resolve_target_user_id(data.user_id, current_user, store, slot["user_id"])
+        slot["start_time"] = data.start_time.isoformat()
+        slot["end_time"] = data.end_time.isoformat()
 
     users_by_id = {u["id"]: u for u in store["users"]}
     return slot_public(slot, users_by_id)
@@ -364,15 +351,14 @@ def update_busy(slot_id: int, data: BusySlotUpdate, current_user: dict = Depends
 
 @app.delete("/busy/{slot_id}")
 def delete_busy(slot_id: int, current_user: dict = Depends(get_current_user)):
-    store = load_data()
-    slot = next((s for s in store["busy_slots"] if s["id"] == slot_id), None)
-    if not slot:
-        raise HTTPException(status_code=404, detail="Slot not found")
-    if slot["user_id"] != current_user["id"] and not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Only admins can manage other users' busy slots")
+    with transaction() as store:
+        slot = next((s for s in store["busy_slots"] if s["id"] == slot_id), None)
+        if not slot:
+            raise HTTPException(status_code=404, detail="Slot not found")
+        if slot["user_id"] != current_user["id"] and not is_admin(current_user):
+            raise HTTPException(status_code=403, detail="Only admins can manage other users' busy slots")
 
-    store["busy_slots"] = [s for s in store["busy_slots"] if s["id"] != slot_id]
-    save_data(store)
+        store["busy_slots"] = [s for s in store["busy_slots"] if s["id"] != slot_id]
     return {"deleted": True}
 
 
@@ -399,27 +385,25 @@ def create_proposal(data: ProposalCreate, current_user: dict = Depends(get_curre
     if data.end_time <= data.start_time:
         raise HTTPException(status_code=400, detail="end_time must be after start_time")
 
-    store = load_data()
-    participant_user_ids = resolve_participant_user_ids(store, data.participant_user_ids, current_user)
-    proposal = {
-        "id": store["next_proposal_id"],
-        "creator_user_id": current_user["id"],
-        "title": title,
-        "start_time": data.start_time.isoformat(),
-        "end_time": data.end_time.isoformat(),
-        "is_all_day": getattr(data, "is_all_day", True),
-        "participant_user_ids": participant_user_ids,
-        "status": "open",
-        "created_at": now_iso(),
-        "outcome": None,
-        "closed_at": None,
-        "votes": [],
-    }
-    store["next_proposal_id"] += 1
-    store["proposals"].append(proposal)
-    save_data(store)
-    google_calendar.sync_connected_users_for_proposal(store, proposal)
-    save_data(store)
+    with transaction() as store:
+        participant_user_ids = resolve_participant_user_ids(store, data.participant_user_ids, current_user)
+        proposal = {
+            "id": store["next_proposal_id"],
+            "creator_user_id": current_user["id"],
+            "title": title,
+            "start_time": data.start_time.isoformat(),
+            "end_time": data.end_time.isoformat(),
+            "is_all_day": getattr(data, "is_all_day", True),
+            "participant_user_ids": participant_user_ids,
+            "status": "open",
+            "created_at": now_iso(),
+            "outcome": None,
+            "closed_at": None,
+            "votes": [],
+        }
+        store["next_proposal_id"] += 1
+        store["proposals"].append(proposal)
+    sync_proposal(google_calendar, proposal["id"])
 
     users_by_id = {u["id"]: u for u in store["users"]}
     return proposal_public(proposal, users_by_id, current_user)
@@ -431,27 +415,24 @@ def vote_proposal(
     data: ProposalVoteCreate,
     current_user: dict = Depends(get_current_user),
 ):
-    store = load_data()
-    proposal = find_proposal(store, proposal_id)
+    with transaction() as store:
+        proposal = find_proposal(store, proposal_id)
 
+        if proposal.get("status") == "closed":
+            raise HTTPException(status_code=400, detail="Closed event proposals do not accept votes")
+        if proposal["creator_user_id"] == current_user["id"]:
+            raise HTTPException(status_code=403, detail="Event creators cannot vote on their own proposals")
+        if current_user["id"] not in proposal.get("participant_user_ids", []):
+            raise HTTPException(status_code=403, detail="Only event participants can vote")
+
+        vote = next((item for item in proposal["votes"] if item["user_id"] == current_user["id"]), None)
+        if vote:
+            vote["vote"] = data.vote
+        else:
+            proposal["votes"].append({"user_id": current_user["id"], "vote": data.vote})
+        close_proposal_if_all_voted(proposal)
     if proposal.get("status") == "closed":
-        raise HTTPException(status_code=400, detail="Closed event proposals do not accept votes")
-    if proposal["creator_user_id"] == current_user["id"]:
-        raise HTTPException(status_code=403, detail="Event creators cannot vote on their own proposals")
-    if current_user["id"] not in proposal.get("participant_user_ids", []):
-        raise HTTPException(status_code=403, detail="Only event participants can vote")
-
-    vote = next((item for item in proposal["votes"] if item["user_id"] == current_user["id"]), None)
-    if vote:
-        vote["vote"] = data.vote
-    else:
-        proposal["votes"].append({"user_id": current_user["id"], "vote": data.vote})
-    was_open = proposal.get("status") == "open"
-    close_proposal_if_all_voted(proposal)
-    save_data(store)
-    if was_open and proposal.get("status") == "closed":
-        google_calendar.sync_connected_users_for_proposal(store, proposal)
-        save_data(store)
+        sync_proposal(google_calendar, proposal_id)
 
     users_by_id = {u["id"]: u for u in store["users"]}
     return proposal_public(proposal, users_by_id, current_user)
@@ -467,19 +448,19 @@ def close_proposal(
     Kończy głosowanie. Administrator może wybrać zakończenie (created albo cancelled);
     bez wyboru decyduje większość oddanych głosów.
     """
-    store = load_data()
-    proposal = find_proposal(store, proposal_id)
-    require_proposal_closer(current_user)
-    outcome = data.outcome if data else None
+    with transaction() as store:
+        proposal = find_proposal(store, proposal_id)
+        require_proposal_closer(current_user)
+        outcome = data.outcome if data else None
 
-    if outcome and proposal.get("status") == "closed" and proposal_outcome(proposal) != outcome:
-        raise HTTPException(status_code=409, detail="Event proposal has already ended differently")
+        if outcome and proposal.get("status") == "closed" and proposal_outcome(proposal) != outcome:
+            raise HTTPException(status_code=409, detail="Event proposal has already ended differently")
 
-    if proposal.get("status") != "closed":
-        close_proposal_record(proposal, outcome)
-        save_data(store)
-        google_calendar.sync_connected_users_for_proposal(store, proposal)
-        save_data(store)
+        was_open = proposal.get("status") != "closed"
+        if was_open:
+            close_proposal_record(proposal, outcome)
+    if was_open:
+        sync_proposal(google_calendar, proposal_id)
 
     users_by_id = {u["id"]: u for u in store["users"]}
     return proposal_public(proposal, users_by_id, current_user)
@@ -487,13 +468,11 @@ def close_proposal(
 
 @app.delete("/proposals/{proposal_id}")
 def delete_proposal(proposal_id: int, current_user: dict = Depends(get_current_user)):
-    store = load_data()
-    proposal = find_proposal(store, proposal_id)
-    require_proposal_manager(proposal, current_user)
-
-    google_calendar.delete_proposal_events(store, proposal)
-    store["proposals"] = [item for item in store["proposals"] if item["id"] != proposal_id]
-    save_data(store)
+    with transaction() as store:
+        proposal = find_proposal(store, proposal_id)
+        require_proposal_manager(proposal, current_user)
+        store["proposals"] = [item for item in store["proposals"] if item["id"] != proposal_id]
+    remove_proposal_events(google_calendar, proposal)
     return {"deleted": True}
 
 

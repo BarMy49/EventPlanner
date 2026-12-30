@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from .schemas import UserOut, BusySlotOut, ProposalOut
 from .auth import hash_password, verify_password
-from .store import load_data, save_data
+from .store import transaction
 from .config import admin_credentials
 
 def user_public(user: dict) -> UserOut:
@@ -177,27 +177,19 @@ def require_proposal_closer(current_user: dict) -> None:
 
 def ensure_admin_user() -> None:
     username, password = admin_credentials()
-    store = load_data()
-    admin = next((u for u in store["users"] if u["username"] == username), None)
+    with transaction() as store:
+        admin = next((u for u in store["users"] if u["username"] == username), None)
 
-    if admin:
-        changed = False
-        if not admin.get("is_admin"):
+        if admin:
             admin["is_admin"] = True
-            changed = True
-        if not admin.get("password_hash") or not verify_password(password, admin["password_hash"]):
-            admin["password_hash"] = hash_password(password)
-            changed = True
-        if changed:
-            save_data(store)
-        return
+            if not admin.get("password_hash") or not verify_password(password, admin["password_hash"]):
+                admin["password_hash"] = hash_password(password)
+            return
 
-    user = {
-        "id": store["next_user_id"],
-        "username": username,
-        "password_hash": hash_password(password),
-        "is_admin": True,
-    }
-    store["next_user_id"] += 1
-    store["users"].append(user)
-    save_data(store)
+        store["users"].append({
+            "id": store["next_user_id"],
+            "username": username,
+            "password_hash": hash_password(password),
+            "is_admin": True,
+        })
+        store["next_user_id"] += 1

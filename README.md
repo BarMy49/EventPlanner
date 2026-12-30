@@ -3,7 +3,7 @@
 MVP aplikacji do planowania eventów.
 
 - Backend: Python, FastAPI, JWT
-- Dane: prosty plik `backend/data.json`, bez SQLite i bez SQLAlchemy
+- Dane: baza SQLite w jednym pliku, bez osobnego serwera bazy
 - Frontend: React + Vite
 - Użytkownicy tworzą konta
 - Każdy dodaje terminy, kiedy nie może
@@ -105,18 +105,37 @@ przez administratora) są aktualizowane, a odwołane są usuwane z Kalendarza Go
 
 ## Gdzie są dane?
 
-Po pierwszym uruchomieniu backend utworzy plik:
+Dane są w bazie SQLite, którą backend tworzy przy pierwszym uruchomieniu:
 
 ```text
-backend/data.json
+backend/event_planner.db
 ```
 
-Możesz go usunąć, żeby zresetować użytkowników i terminy.
-W Dockerze dane są trzymane w wolumenie `backend-data`.
+W Dockerze baza jest w wolumenie `backend-data`, jako `/data/event_planner.db`.
+
+Żeby zresetować użytkowników i terminy, zatrzymaj backend i usuń bazę oraz plik `data.json`, jeśli istnieje.
+
+### Aktualizacja ze starszej wersji (`data.json`)
+
+Starsze wersje trzymały dane w pliku `data.json`. Wystarczy zwykła aktualizacja:
+
+```bash
+git pull
+docker compose up --build -d
+```
+
+Przy pierwszym starcie backend sam przenosi wszystkie dane z `data.json` do bazy: konta, hasła, zajęte
+terminy, wydarzenia, głosy i połączenia z Google Calendar. Potwierdza to wpis `Imported ... into ...`
+w `docker compose logs backend`.
+
+- Stary plik zostaje bez zmian obok bazy. Nie używaj poleceń usuwających wolumen, np. `docker compose down -v`.
+- Import odbywa się raz. Późniejsze zmiany w `data.json` nie trafiają do aplikacji.
+- Jeśli pliku nie da się odczytać, backend nie wystartuje i poda przyczynę w logach, zamiast zacząć z pustą bazą.
+- Po powrocie do starszej wersji aplikacja znów użyje `data.json`, bez zmian zapisanych po aktualizacji.
 
 ## Testy
 
-Testy backendu korzystają z tymczasowego pliku JSON i nie zmieniają `backend/data.json`:
+Testy backendu korzystają z tymczasowej bazy i nie zmieniają danych aplikacji:
 
 ```bash
 cd backend
@@ -138,4 +157,4 @@ Test E2E uruchamia lokalnie osobne procesy Uvicorn i Vite na portach 8001 oraz 4
 
 ## Uwaga produkcyjna
 
-Ustaw `SECRET_KEY` jako zmienną środowiskową. Ten projekt jest prostym MVP, więc JSON jest OK do nauki/demo, ale do wielu użytkowników naraz lepsza będzie normalna baza danych.
+Ustaw `SECRET_KEY` jako zmienną środowiskową. Uruchamiaj jeden proces backendu: synchronizacja z Google Calendar zakłada, że nie działa równolegle w kilku procesach.

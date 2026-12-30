@@ -106,8 +106,7 @@ def test_events_closed_before_endings_existed_keep_their_result(client, admin_he
     proposal = create_trip(client, admin_headers, anna)
     client.post(f"/proposals/{proposal['id']}/vote", json={"vote": "yes"}, headers=auth(client, "anna", "password1"))
 
-    data = store.load_data()
-    del data["proposals"][0]["outcome"]
-    store.save_data(data)
+    with store.transaction() as data:
+        data["proposals"][0]["outcome"] = None
 
     assert client.get("/proposals", headers=admin_headers).json()[0]["outcome"] == "created"
