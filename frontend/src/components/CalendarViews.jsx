@@ -4,6 +4,7 @@ import {
   SHORT_DAYS,
   DAY_NAME_FORMATTER,
   MONTH_NAME_FORMATTER,
+  addDays,
   formatDate,
   formatProposalParticipants,
   formatSlotDateRange,
@@ -12,6 +13,7 @@ import {
   getMonthActualDays,
   getMonthDays,
   getProposalsForDate,
+  getSlotsBetween,
   isSameDay,
   proposalStatusLabel,
   startOfDay,
@@ -75,7 +77,12 @@ export function MonthCalendar({ visibleDate, slots, proposals }) {
 }
 
 function MiniMonth({ date, slots, onOpenMonth }) {
-  const days = useMemo(() => getMonthDays(date), [date]);
+  const days = useMemo(() => {
+    const monthDays = getMonthDays(date);
+    // A year of repeating slots is long, so each month first picks its own.
+    const monthSlots = getSlotsBetween(slots, monthDays[0], addDays(monthDays.at(-1), 1));
+    return monthDays.map((day) => ({ day, people: getBusyPeople(monthSlots, day) }));
+  }, [date, slots]);
 
   return (
     <section className="mini-month">
@@ -86,8 +93,7 @@ function MiniMonth({ date, slots, onOpenMonth }) {
         {SHORT_DAYS.map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
       </div>
       <div className="mini-grid">
-        {days.map((day) => {
-          const people = getBusyPeople(slots, day);
+        {days.map(({ day, people }) => {
           const outside = day.getMonth() !== date.getMonth();
           const title = people.length ? `${formatDate(day)}: ${people.map(describeBusyPerson).join(', ')}` : formatDate(day);
 

@@ -1,6 +1,6 @@
 import {
-  DAY_NAME_FORMATTER, addDays, buildDateRange, displayEndDate, formatDate, formatTime, fromDateInputValue, startOfDay,
-  toDateInputValue,
+  DAY_NAME_FORMATTER, addDays, buildDateRange, displayEndDate, formatDate, formatTime, fromDateInputValue, getSlotsBetween,
+  startOfDay, toDateInputValue,
 } from './calendar.js';
 
 // The dates the API accepts. The limits catch typos in the year.
@@ -69,10 +69,9 @@ export function getBusyPeople(slots, date) {
   const dayEnd = addDays(dayStart, 1);
   const people = new Map();
 
-  slots.forEach((slot) => {
+  getSlotsBetween(slots, dayStart, dayEnd).forEach((slot) => {
     const start = new Date(slot.start_time);
     const end = new Date(slot.end_time);
-    if (start >= dayEnd || end <= dayStart) return;
     const person = people.get(slot.username) || { username: slot.username, allDay: false, periods: [] };
     if (slot.is_all_day || (start <= dayStart && end >= dayEnd)) person.allDay = true;
     person.periods.push([start < dayStart ? dayStart : start, end]);

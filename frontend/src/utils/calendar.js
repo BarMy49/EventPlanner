@@ -72,12 +72,14 @@ export function getMonthActualDays(date) {
   return Array.from({ length: daysInMonth }, (_, day) => new Date(date.getFullYear(), date.getMonth(), day + 1));
 }
 
+export function getSlotsBetween(slots, start, end) {
+  return slots.filter((slot) => new Date(slot.start_time) < end && new Date(slot.end_time) > start);
+}
+
 export function getSlotsForDate(slots, date) {
   const dayStart = startOfDay(date);
-  const dayEnd = addDays(dayStart, 1);
 
-  return slots
-    .filter((slot) => new Date(slot.start_time) < dayEnd && new Date(slot.end_time) > dayStart)
+  return getSlotsBetween(slots, dayStart, addDays(dayStart, 1))
     .sort((a, b) => new Date(a.start_time) - new Date(b.start_time) || a.username.localeCompare(b.username));
 }
 
