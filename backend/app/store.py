@@ -1,79 +1,329 @@
-import json
+"""SQLite storage.
+
+Request handlers work on a dict that holds every record. Use load_data() to read it and
+transaction() to change it.
+"""
+import hashlib
+import logging
 import os
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from threading import Lock
 from typing import Any
 
-DATA_FILE = Path(os.getenv("DATA_FILE", Path(__file__).resolve().parent.parent / "data.json"))
-_LOCK = Lock()
+from .data_file import read_data_file
 
-DEFAULT_DATA = {
-    "next_user_id": 1,
-    "next_slot_id": 1,
-    "next_proposal_id": 1,
-    "users": [],
-    "busy_slots": [],
-    "proposals": [],
+# Where data was kept before the database. It is imported once and never written to.
+DATA_FILE = Path(os.getenv("DATA_FILE", Path(__file__).resolve().parent.parent / "data.json"))
+BUSY_TIMEOUT_SECONDS = 30
+
+# Uvicorn shows this logger's messages by default, so they appear in `docker compose logs`.
+logger = logging.getLogger("uvicorn.error")
+
+# Each entry upgrades the database by one version. Append new entries, and never edit one that
+# has been released.
+#
+# References between people, busy slots and proposals have no foreign key, because old data can
+# point to a deleted user, which the app shows as "unknown". Calendar links outlive their
+# proposal on purpose: the next sync uses them to remove the event from Google Calendar.
+MIGRATIONS = [
+    [
+        "CREATE TABLE counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)",
+        """CREATE TABLE users (
+            id INTEGER PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT,
+            is_admin INTEGER NOT NULL,
+            oauth_state TEXT,
+            oauth_state_expires_at TEXT
+        )""",
+        """CREATE TABLE google_calendars (
+            user_id INTEGER PRIMARY KEY REFERENCES users (id),
+            refresh_token TEXT,
+            connected_at TEXT,
+            last_sync_at TEXT,
+            last_error TEXT
+        )""",
+        """CREATE TABLE google_event_links (
+            user_id INTEGER NOT NULL REFERENCES google_calendars (user_id),
+            proposal_id INTEGER NOT NULL,
+            event_id TEXT NOT NULL,
+            state TEXT,
+            PRIMARY KEY (user_id, proposal_id)
+        )""",
+        """CREATE TABLE busy_slots (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL
+        )""",
+        """CREATE TABLE proposals (
+            id INTEGER PRIMARY KEY,
+            creator_user_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            is_all_day INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            outcome TEXT,
+            created_at TEXT NOT NULL,
+            closed_at TEXT
+        )""",
+        """CREATE TABLE proposal_participants (
+            proposal_id INTEGER NOT NULL REFERENCES proposals (id),
+            user_id INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            PRIMARY KEY (proposal_id, user_id)
+        )""",
+        """CREATE TABLE proposal_votes (
+            proposal_id INTEGER NOT NULL REFERENCES proposals (id),
+            user_id INTEGER NOT NULL,
+            vote TEXT NOT NULL,
+            PRIMARY KEY (proposal_id, user_id)
+        )""",
+        "CREATE TABLE data_file_import (sha256 TEXT NOT NULL, imported_at TEXT NOT NULL)",
+    ],
+]
+
+COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id")
+SLOT_COLUMNS = ("user_id", "start_time", "end_time")
+PROPOSAL_COLUMNS = (
+    "creator_user_id", "title", "start_time", "end_time", "is_all_day", "status", "outcome", "created_at", "closed_at",
+)
+CALENDAR_COLUMNS = ("refresh_token", "connected_at", "last_sync_at", "last_error")
+LINK_COLUMNS = ("event_id", "state")
+
+# Table: (key columns, other columns). Tables come after the ones they reference.
+TABLES = {
+    "counters": (("name",), ("value",)),
+    "users": (("id",), ("username", "password_hash", "is_admin", "oauth_state", "oauth_state_expires_at")),
+    "google_calendars": (("user_id",), CALENDAR_COLUMNS),
+    "google_event_links": (("user_id", "proposal_id"), LINK_COLUMNS),
+    "busy_slots": (("id",), SLOT_COLUMNS),
+    "proposals": (("id",), PROPOSAL_COLUMNS),
+    "proposal_participants": (("proposal_id", "user_id"), ("position",)),
+    "proposal_votes": (("proposal_id", "user_id"), ("vote",)),
 }
 
+# The fields a record can have. Saving any other field is an error, because it would be lost.
+RECORD_FIELDS = {
+    "users": {"id", "username", "password_hash", "is_admin", "google_calendar_oauth_state", "google_calendar"},
+    "busy_slots": {"id", *SLOT_COLUMNS},
+    "proposals": {"id", *PROPOSAL_COLUMNS, "participant_user_ids", "votes"},
+}
 
-def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
-    data.setdefault("next_user_id", 1)
-    data.setdefault("next_slot_id", 1)
-    data.setdefault("next_proposal_id", 1)
-    data.setdefault("users", [])
-    data.setdefault("busy_slots", [])
-    data.setdefault("proposals", [])
+Rows = dict[str, dict[tuple, tuple]]
 
-    for user in data["users"]:
-        user.setdefault("is_admin", user.get("username") == "admin")
-        calendar = user.get("google_calendar")
-        if isinstance(calendar, dict):
-            calendar.setdefault("event_links", {})
-            calendar.setdefault("last_sync_at", None)
-            calendar.setdefault("last_error", None)
-            normalized_links = {}
-            for proposal_id, link in calendar["event_links"].items():
-                if isinstance(link, str):
-                    normalized_links[str(proposal_id)] = {"event_id": link}
-                elif isinstance(link, dict) and link.get("event_id"):
-                    normalized_links[str(proposal_id)] = link
-            calendar["event_links"] = normalized_links
 
-    for proposal in data["proposals"]:
-        proposal.setdefault("status", "open")
-        proposal.setdefault("is_all_day", True)
-        proposal.setdefault("votes", [])
-        participant_user_ids = []
-        for user_id in proposal.get("participant_user_ids", []):
-            try:
-                normalized_user_id = int(user_id)
-            except (TypeError, ValueError):
-                continue
-            if normalized_user_id not in participant_user_ids:
-                participant_user_ids.append(normalized_user_id)
-        proposal["participant_user_ids"] = participant_user_ids
-        proposal.setdefault("created_at", "1970-01-01T00:00:00")
-        proposal.setdefault("closed_at", None)
+def database_file() -> Path:
+    configured = os.getenv("DATABASE_FILE")
+    return Path(configured) if configured else DATA_FILE.with_name("event_planner.db")
 
-    return data
+
+def init_database() -> None:
+    """Creates or upgrades the database. A new database takes over the contents of data.json."""
+    path = database_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(_connect()) as conn:
+        # One transaction, so an interrupted or failed import leaves an empty file and the next
+        # start tries again.
+        conn.execute("BEGIN IMMEDIATE")
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(MIGRATIONS):
+            raise RuntimeError(f"{path} was created by a newer version of the app. Update the app to use it.")
+        for statements in MIGRATIONS[version:]:
+            for statement in statements:
+                conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+        if version == 0:
+            if DATA_FILE.exists():
+                _import_data_file(conn)
+            else:
+                logger.info("Created a new empty database in %s", path)
+        else:
+            _warn_about_ignored_data_file(conn)
+        conn.execute("COMMIT")
 
 
 def load_data() -> dict[str, Any]:
-    with _LOCK:
-        if not DATA_FILE.exists():
-            save_data(DEFAULT_DATA.copy())
-        with DATA_FILE.open("r", encoding="utf-8") as f:
-            data = normalize_data(json.load(f))
-        return data
+    with closing(_connect()) as conn:
+        conn.execute("BEGIN")
+        return _read(conn)
 
 
-def save_data(data: dict[str, Any]) -> None:
-    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with DATA_FILE.open("w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+@contextmanager
+def transaction() -> Iterator[dict[str, Any]]:
+    """Yields all data and saves the changes made to it when the block ends.
+
+    Only one transaction runs at a time, so do slow work such as Google Calendar calls outside
+    it. If the block raises, nothing is saved.
+    """
+    with closing(_connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        data = _read(conn)
+        before = _to_rows(data)
+        yield data
+        _save_changes(conn, before, _to_rows(data))
+        conn.execute("COMMIT")
 
 
 def find_user_by_username(username: str) -> dict[str, Any] | None:
     data = load_data()
     return next((u for u in data["users"] if u["username"] == username), None)
+
+
+def _connect() -> sqlite3.Connection:
+    # isolation_level=None leaves BEGIN and COMMIT to us. Closing without COMMIT rolls back.
+    conn = sqlite3.connect(database_file(), timeout=BUSY_TIMEOUT_SECONDS, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def _read(conn: sqlite3.Connection) -> dict[str, Any]:
+    data: dict[str, Any] = {name: 1 for name in COUNTERS}
+    data.update((row["name"], row["value"]) for row in conn.execute("SELECT name, value FROM counters"))
+
+    users = {}
+    for row in conn.execute("SELECT * FROM users ORDER BY id"):
+        user = {key: row[key] for key in ("id", "username", "password_hash")}
+        user["is_admin"] = bool(row["is_admin"])
+        if row["oauth_state"]:
+            user["google_calendar_oauth_state"] = {
+                "value": row["oauth_state"],
+                "expires_at": row["oauth_state_expires_at"],
+            }
+        users[row["id"]] = user
+    for row in conn.execute("SELECT * FROM google_calendars"):
+        users[row["user_id"]]["google_calendar"] = {
+            **{key: row[key] for key in CALENDAR_COLUMNS},
+            "event_links": {},
+        }
+    for row in conn.execute("SELECT * FROM google_event_links ORDER BY proposal_id"):
+        links = users[row["user_id"]]["google_calendar"]["event_links"]
+        links[str(row["proposal_id"])] = {key: row[key] for key in LINK_COLUMNS}
+
+    slots = [dict(row) for row in conn.execute("SELECT * FROM busy_slots ORDER BY id")]
+
+    proposals = {}
+    for row in conn.execute("SELECT * FROM proposals ORDER BY id"):
+        proposals[row["id"]] = {
+            **dict(row),
+            "is_all_day": bool(row["is_all_day"]),
+            "participant_user_ids": [],
+            "votes": [],
+        }
+    for row in conn.execute("SELECT * FROM proposal_participants ORDER BY proposal_id, position"):
+        proposals[row["proposal_id"]]["participant_user_ids"].append(row["user_id"])
+    for row in conn.execute("SELECT * FROM proposal_votes ORDER BY rowid"):
+        proposals[row["proposal_id"]]["votes"].append({"user_id": row["user_id"], "vote": row["vote"]})
+
+    data["users"] = list(users.values())
+    data["busy_slots"] = slots
+    data["proposals"] = list(proposals.values())
+    return data
+
+
+def _to_rows(data: dict[str, Any]) -> Rows:
+    rows: Rows = {table: {} for table in TABLES}
+
+    def add(table: str, key: tuple, values: tuple) -> None:
+        if key in rows[table]:
+            raise ValueError(f"{table} has two records with the key {key}")
+        rows[table][key] = values
+
+    for table, fields in RECORD_FIELDS.items():
+        for record in data[table]:
+            if unknown := record.keys() - fields:
+                raise ValueError(f"{table} has no column for: {', '.join(sorted(unknown))}")
+
+    for name in COUNTERS:
+        add("counters", (name,), (data[name],))
+    for user in data["users"]:
+        state = user.get("google_calendar_oauth_state") or {}
+        add("users", (user["id"],), (
+            user["username"], user.get("password_hash"), bool(user.get("is_admin")),
+            state.get("value"), state.get("expires_at"),
+        ))
+        calendar = user.get("google_calendar")
+        if calendar is not None:
+            add("google_calendars", (user["id"],), _values(calendar, CALENDAR_COLUMNS))
+            for proposal_id, link in calendar.get("event_links", {}).items():
+                add("google_event_links", (user["id"], int(proposal_id)), _values(link, LINK_COLUMNS))
+    for slot in data["busy_slots"]:
+        add("busy_slots", (slot["id"],), _values(slot, SLOT_COLUMNS))
+    for proposal in data["proposals"]:
+        add("proposals", (proposal["id"],), _values(proposal, PROPOSAL_COLUMNS))
+        for position, user_id in enumerate(proposal["participant_user_ids"]):
+            add("proposal_participants", (proposal["id"], user_id), (position,))
+        for vote in proposal["votes"]:
+            add("proposal_votes", (proposal["id"], vote["user_id"]), (vote["vote"],))
+    return rows
+
+
+def _values(record: dict[str, Any], columns: tuple[str, ...]) -> tuple:
+    return tuple(record.get(column) for column in columns)
+
+
+def _save_changes(conn: sqlite3.Connection, before: Rows, after: Rows) -> None:
+    for table, (keys, _) in reversed(TABLES.items()):
+        condition = " AND ".join(f"{key} = ?" for key in keys)
+        conn.executemany(f"DELETE FROM {table} WHERE {condition}", before[table].keys() - after[table].keys())
+    for table, (keys, columns) in TABLES.items():
+        names = (*keys, *columns)
+        conn.executemany(
+            f"INSERT INTO {table} ({', '.join(names)}) VALUES ({', '.join('?' * len(names))}) "
+            f"ON CONFLICT ({', '.join(keys)}) DO UPDATE SET {', '.join(f'{c} = excluded.{c}' for c in columns)}",
+            [key + values for key, values in after[table].items() if before[table].get(key) != values],
+        )
+
+
+def _import_data_file(conn: sqlite3.Connection) -> None:
+    try:
+        checksum = _checksum(DATA_FILE)
+        data = read_data_file(DATA_FILE)
+        _drop_unknown_fields(data)
+        rows = _to_rows(data)
+        _save_changes(conn, _to_rows(_read(conn)), rows)
+        if _to_rows(_read(conn)) != rows:
+            raise ValueError("the database does not match the file")
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, sqlite3.Error) as exc:
+        raise RuntimeError(
+            f"Could not import {DATA_FILE} into the database ({type(exc).__name__}: {exc}). "
+            "The file was not changed. Fix or move it, then start the app again."
+        ) from exc
+    conn.execute(
+        "INSERT INTO data_file_import (sha256, imported_at) VALUES (?, ?)",
+        (checksum, datetime.now(timezone.utc).isoformat()),
+    )
+    logger.info(
+        "Imported %s into %s: %d users, %d busy slots, %d proposals. The old file was kept.",
+        DATA_FILE, database_file(), len(data["users"]), len(data["busy_slots"]), len(data["proposals"]),
+    )
+
+
+def _drop_unknown_fields(data: dict[str, Any]) -> None:
+    for table, fields in RECORD_FIELDS.items():
+        unknown = {field for record in data[table] for field in record.keys() - fields}
+        if unknown:
+            logger.warning("%s: ignoring unknown fields in %s: %s", DATA_FILE, table, ", ".join(sorted(unknown)))
+        for record in data[table]:
+            for field in record.keys() & unknown:
+                del record[field]
+
+
+def _warn_about_ignored_data_file(conn: sqlite3.Connection) -> None:
+    if not DATA_FILE.exists():
+        return
+    imported = conn.execute("SELECT sha256 FROM data_file_import").fetchone()
+    if not imported or imported["sha256"] != _checksum(DATA_FILE):
+        logger.warning(
+            "%s has data that was not imported, for example because an older version of the app ran after "
+            "the update. The app uses %s and ignores that file.", DATA_FILE, database_file(),
+        )
+
+
+def _checksum(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()

@@ -6,6 +6,8 @@ services:
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
       ADMIN_USERNAME: ${ADMIN_USERNAME:?ADMIN_USERNAME is required}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      DATABASE_FILE: /data/event_planner.db
+      # Data from before the database. Imported on the first start, then only kept.
       DATA_FILE: /data/data.json
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}

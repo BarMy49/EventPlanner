@@ -8,11 +8,18 @@ from app.main import app
 
 
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
-    data_file = tmp_path / "data.json"
-    monkeypatch.setattr(store, "DATA_FILE", data_file)
+def data_file(tmp_path, monkeypatch):
+    """The old data.json. Tests can fill it before the app starts. The database goes next to it."""
+    path = tmp_path / "data.json"
+    monkeypatch.setattr(store, "DATA_FILE", path)
+    monkeypatch.delenv("DATABASE_FILE", raising=False)
     monkeypatch.setenv("ADMIN_USERNAME", "admin")
     monkeypatch.setenv("ADMIN_PASSWORD", "admin123")
+    return path
+
+
+@pytest.fixture()
+def client(data_file):
     with TestClient(app) as test_client:
         yield test_client
 
