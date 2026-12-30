@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=80)
@@ -22,6 +22,7 @@ class UserAdminCreate(BaseModel):
     username: str = Field(min_length=3, max_length=80)
     password: str = Field(min_length=6, max_length=128)
     is_admin: bool = False
+    group_id: int | None = None
 
 class UserAdminUpdate(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=80)
@@ -100,3 +101,59 @@ class GoogleCalendarStatus(BaseModel):
     connected: bool
     last_sync_at: datetime | None = None
     last_error: str | None = None
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class PasswordResetToken(BaseModel):
+    token: str = Field(max_length=200)
+
+
+class PasswordReset(PasswordResetToken):
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class PasswordResetLink(BaseModel):
+    token: str
+    expires_at: datetime
+
+
+class PasswordResetUser(BaseModel):
+    username: str
+
+
+class GroupName(BaseModel):
+    name: str = Field(max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Podaj nazwę grupy.")
+        return value
+
+
+class GroupInvite(BaseModel):
+    code: str = Field(max_length=200)
+
+
+class GroupInviteOut(BaseModel):
+    name: str
+
+
+class GroupMemberAdd(BaseModel):
+    user_id: int
+
+
+class GroupOut(BaseModel):
+    id: int
+    name: str
+    owner_user_id: int | None
+    members: list[UserOut]
+    is_member: bool
+    can_manage: bool
+    invite_code: str | None = None

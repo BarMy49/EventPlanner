@@ -23,9 +23,12 @@ from .schemas import (
     GoogleCalendarConnectOut,
     GoogleCalendarStatus,
 )
-from .auth import hash_password, verify_password, create_access_token, get_current_user
+from .auth import hash_password, verify_password, create_access_token, get_current_user, set_password
 from .store import init_database, load_data, transaction, find_user_by_username
 from .config import cors_origins
+from .group_routes import router as group_router
+from .groups import add_member, find_group, remove_from_all_groups, visible_user_ids
+from .password_routes import router as password_router
 from .helpers import (
     ensure_admin_user, user_public, is_admin, require_admin,
     ensure_unique_username, find_user_by_id, admin_count,
@@ -50,7 +53,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+app.include_router(password_router)
+app.include_router(group_router)
 
 
 @app.on_event("startup")
@@ -85,7 +89,7 @@ def login(form: OAuth2PasswordRequestForm = Depends()):
     user = find_user_by_username(form.username)
     if not user or not verify_password(form.password, user["password_hash"]):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bad username or password")
-    return Token(access_token=create_access_token(user["username"]))
+    return Token(access_token=create_access_token(user))
 
 
 @app.get("/users/me", response_model=UserOut)
@@ -200,8 +204,10 @@ def disconnect_google_calendar(current_user: dict = Depends(get_current_user)):
 @app.get("/users", response_model=list[UserOut])
 def list_users(current_user: dict = Depends(get_current_user)):
     store = load_data()
-    visible_users = store["users"] if is_admin(current_user) else [
-        user for user in store["users"] if not user.get("is_admin")
+    visible_ids = visible_user_ids(store, current_user)
+    visible_users = [
+        user for user in store["users"]
+        if user["id"] in visible_ids and (is_admin(current_user) or not is_admin(user))
     ]
     users = sorted(visible_users, key=lambda u: u["username"].lower())
     return [user_public(user) for user in users]
@@ -225,6 +231,8 @@ def create_user_by_admin(data: UserAdminCreate, current_user: dict = Depends(get
         }
         store["next_user_id"] += 1
         store["users"].append(user)
+        if data.group_id is not None:
+            add_member(find_group(store, data.group_id, current_user), user["id"])
     return user_public(user)
 
 
@@ -249,7 +257,7 @@ def update_user_by_admin(
             user["username"] = username
 
         if password_hash:
-            user["password_hash"] = password_hash
+            set_password(user, password_hash)
 
         if data.is_admin is not None:
             if user_id == current_user["id"] and not data.is_admin:
@@ -276,6 +284,7 @@ def delete_user_by_admin(user_id: int, current_user: dict = Depends(get_current_
             proposals_before = store["proposals"]
 
             store["users"] = [item for item in store["users"] if item["id"] != user_id]
+            remove_from_all_groups(store, user_id)
             store["busy_slots"] = [slot for slot in store["busy_slots"] if slot["user_id"] != user_id]
             store["proposals"] = [
                 proposal
@@ -305,7 +314,8 @@ def delete_user_by_admin(user_id: int, current_user: dict = Depends(get_current_
 def list_busy(current_user: dict = Depends(get_current_user)):
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
-    slots = sorted(store["busy_slots"], key=lambda s: s["start_time"])
+    visible_ids = visible_user_ids(store, current_user)
+    slots = sorted((s for s in store["busy_slots"] if s["user_id"] in visible_ids), key=lambda s: s["start_time"])
     return [slot_public(s, users_by_id) for s in slots]
 
 
@@ -479,12 +489,13 @@ def delete_proposal(proposal_id: int, current_user: dict = Depends(get_current_u
 @app.get("/busy/common", response_model=list[CommonBusyOut])
 def common_busy(current_user: dict = Depends(get_current_user)):
     """
-    Zwraca przedziały, w których przynajmniej jeden użytkownik jest zajęty.
+    Zwraca przedziały, w których przynajmniej jedna z widocznych osób jest zajęta.
     Łączy zachodzące na siebie sloty i dopisuje osoby, które w tym zakresie mają konflikt.
     """
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
-    slots = sorted(store["busy_slots"], key=lambda s: s["start_time"])
+    visible_ids = visible_user_ids(store, current_user)
+    slots = sorted((s for s in store["busy_slots"] if s["user_id"] in visible_ids), key=lambda s: s["start_time"])
     if not slots:
         return []
 

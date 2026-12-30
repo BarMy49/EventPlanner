@@ -1,15 +1,17 @@
-import { CalendarDays, CalendarRange, Plus, Users } from 'lucide-react';
+import { CalendarDays, CalendarRange, Plus, User, Users } from 'lucide-react';
 
 export const SIDE_TABS = [
   { id: 'slots', label: 'Zajęte', Icon: Plus },
   { id: 'proposals', label: 'Wydarzenia', Icon: CalendarRange },
-  { id: 'users', label: 'Użytkownicy', Icon: Users },
+  { id: 'groups', label: 'Grupy', Icon: Users },
+  { id: 'users', label: 'Użytkownicy', Icon: User },
 ];
 
 export const MOBILE_TABS = [
   { id: 'slots', label: 'Terminy', Icon: Plus },
   { id: 'proposals', label: 'Wydarzenia', Icon: CalendarRange },
-  { id: 'users', label: 'Użytkownicy', Icon: Users },
+  { id: 'groups', label: 'Grupy', Icon: Users },
+  { id: 'users', label: 'Użytkownicy', Icon: User },
   { id: 'calendar', label: 'Kalendarz', Icon: CalendarDays },
 ];
 

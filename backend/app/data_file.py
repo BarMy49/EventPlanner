@@ -1,5 +1,7 @@
 """Reads data.json, the file that held all data before the SQLite database."""
 import json
+import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -49,11 +51,22 @@ def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
         proposal.setdefault("created_at", "1970-01-01T00:00:00")
         proposal.setdefault("closed_at", None)
 
+    # Everyone could see everyone before groups existed, so they all start in one group.
+    data["groups"] = [{
+        "id": 1,
+        "name": "Główna grupa",
+        "owner_user_id": None,
+        "invite_code": secrets.token_hex(16),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "member_user_ids": [user["id"] for user in data["users"]],
+    }] if data["users"] else []
+
     # A new record must never get an ID that is already taken.
     for counter, records in (
         ("next_user_id", data["users"]),
         ("next_slot_id", data["busy_slots"]),
         ("next_proposal_id", data["proposals"]),
+        ("next_group_id", data["groups"]),
     ):
         highest_id = max((record["id"] for record in records), default=0)
         data[counter] = max(data.get(counter, 1), highest_id + 1)

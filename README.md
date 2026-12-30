@@ -12,7 +12,9 @@ MVP aplikacji do planowania eventów.
 - Administrator może dodawać, edytować i usuwać terminy wszystkich użytkowników
 - Administrator może zakończyć głosowanie w dowolnym momencie, tworząc albo odwołując wydarzenie, niezależnie od oddanych głosów
 - Administrator może tworzyć, edytować i usuwać konta użytkowników
-- Wszyscy zalogowani widzą listę użytkowników
+- Użytkownicy widzą tylko osoby ze swoich grup i ich zajęte terminy, a administrator widzi wszystkich
+- Do grupy dołącza się przez link z zaproszeniem
+- Każdy może zmienić swoje hasło, a administrator może wysłać jednorazowy link do ustawienia nowego
 
 ## Uruchomienie backendu
 
@@ -86,7 +88,27 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD=strong-password SECRET_KEY=change-me docker 
 ```
 
 `docker-compose.yml` przekazuje `ADMIN_USERNAME` i `ADMIN_PASSWORD` do backendu.
-Backend czyta je przy starcie i tworzy albo aktualizuje konto administratora o tej nazwie.
+Backend czyta je przy starcie i tworzy konto administratora o tej nazwie. Istniejące konto dostaje hasło
+z `ADMIN_PASSWORD` tylko wtedy, gdy ta wartość zmieniła się od poprzedniego startu, więc restart nie cofa
+hasła zmienionego w aplikacji.
+
+## Grupy
+
+Dwie osoby widzą się nawzajem i mogą zapraszać się na wydarzenia tylko wtedy, gdy mają wspólną grupę.
+Można należeć do kilku grup. Wydarzenie widzą jego autor, uczestnicy i administrator.
+
+- Każdy może utworzyć grupę w zakładce **Grupy**. Zarządza nią wtedy i ma link z zaproszeniem dla innych.
+- Kto założy konto bez zaproszenia, nie widzi nikogo, dopóki nie dołączy do grupy.
+- Administrator widzi wszystkie grupy, zarządza nimi i może dodać do nich dowolną osobę.
+- Po aktualizacji z wersji bez grup wszystkie istniejące konta trafiają do jednej grupy „Główna grupa”.
+
+## Zapomniane hasło
+
+Administrator tworzy link przyciskiem z kluczem w zakładce **Użytkownicy** i wysyła go tej osobie.
+Link działa raz, przez 24 godziny. Zmiana hasła wylogowuje wszystkie inne urządzenia.
+
+Jeśli to administrator nie może się zalogować, ustaw nowe `ADMIN_PASSWORD` w `.env` i uruchom
+`docker compose up -d`.
 
 ## Google Calendar
 

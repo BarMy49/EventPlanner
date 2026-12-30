@@ -1,4 +1,5 @@
 @import './styles/calendar.css';
+@import './styles/groups.css';
 
 :root {
   color-scheme: light;
@@ -159,7 +160,8 @@ p { color: var(--muted); margin: 0 0 8px; }
 .layout { display: grid; grid-template-columns: minmax(360px, 430px) minmax(0, 1fr); gap: 18px; align-items: stretch; flex: 1 1 auto; min-height: 0; }
 .side-column { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; min-height: 0; }
 .side-tabs { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); }
-.side-tabs .toggle { flex: 1; min-width: 0; }
+.side-tabs .toggle { flex: 1 1 auto; min-width: 0; gap: 6px; padding-inline: 6px; font-size: 13px; }
+.side-tabs .toggle svg { flex: none; width: 16px; height: 16px; }
 .slots-card, .proposals-card, .admin-users-card, .calendar-card { min-height: 0; }
 .slots-card { display: flex; flex-direction: column; overflow: hidden; }
 .slot-form { flex: 0 0 auto; margin-bottom: 14px; }
