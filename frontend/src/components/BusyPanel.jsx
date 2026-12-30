@@ -1,0 +1,45 @@
+import { useState } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
+import BusyEditForm from './BusyEditForm.jsx';
+import BusyForm from './BusyForm.jsx';
+import { formatSlotDateRange } from '../utils/calendar.js';
+
+export default function BusyPanel({ className, busy, users, currentUser, api, save, setMessage }) {
+  const [editingId, setEditingId] = useState(null);
+  const isAdmin = Boolean(currentUser?.is_admin);
+  const canManage = (slot) => isAdmin || slot.user_id === currentUser?.id;
+
+  function startEditing(id) {
+    setMessage('');
+    setEditingId(id);
+  }
+
+  function deleteBusy(id) {
+    save(
+      () => api(`/busy/${id}`, { method: 'DELETE' }),
+      () => setEditingId((current) => (current === id ? null : current)),
+    );
+  }
+
+  return <aside className={`card slots-card side-card ${className}`}>
+    <BusyForm users={users} currentUser={currentUser} api={api} save={save} />
+
+    <div className="slot-list">
+      {busy.map((slot) => <div className="slot-item" key={slot.id}>
+        {editingId === slot.id ? (
+          <BusyEditForm slot={slot} users={users} isAdmin={isAdmin} api={api} save={save} onClose={() => setEditingId(null)} />
+        ) : (
+          <>
+            <div><b>{slot.username}</b><br />{formatSlotDateRange(slot)}</div>
+            {canManage(slot) && (
+              <div className="slot-actions">
+                <button type="button" className="secondary action-icon" onClick={() => startEditing(slot.id)} title="Edytuj wpis"><Pencil size={16}/></button>
+                <button type="button" className="icon action-icon" onClick={() => deleteBusy(slot.id)} title="Usuń wpis"><Trash2 size={16}/></button>
+              </div>
+            )}
+          </>
+        )}
+      </div>)}
+    </div>
+  </aside>;
+}

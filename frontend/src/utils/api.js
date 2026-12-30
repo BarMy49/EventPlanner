@@ -16,3 +16,25 @@ export function formatApiError(err) {
 
   return err.detail || err.message || 'Błąd API';
 }
+
+// Sends `json` as a JSON body. Any other body, such as a form, goes in `body`.
+export async function request(path, { token, json, headers, ...options } = {}) {
+  const init = {
+    ...options,
+    headers: {
+      ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(token ? authHeaders(token) : {}),
+      ...headers,
+    },
+  };
+  if (json !== undefined) init.body = JSON.stringify(json);
+
+  const res = await fetch(`${API}${path}`, init);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    const error = new Error(formatApiError(err));
+    error.status = res.status;
+    throw error;
+  }
+  return res.json();
+}
