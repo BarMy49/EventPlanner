@@ -12,11 +12,11 @@ import {
   getMonthActualDays,
   getMonthDays,
   getProposalsForDate,
-  getUsersForDate,
   isSameDay,
   proposalStatusLabel,
   startOfDay,
 } from '../utils/calendar.js';
+import { describeBusyPerson, describeRepeat, getBusyPeople } from '../utils/busy.js';
 
 export function MonthCalendar({ visibleDate, slots, proposals }) {
   const today = startOfDay(new Date());
@@ -29,13 +29,13 @@ export function MonthCalendar({ visibleDate, slots, proposals }) {
       </div>
       <div className="month-grid">
         {days.map((day) => {
-          const users = getUsersForDate(slots, day);
+          const people = getBusyPeople(slots, day);
           const dayProposals = getProposalsForDate(proposals, day);
           const outside = day.getMonth() !== visibleDate.getMonth();
           const className = [
             'day-cell',
             outside ? 'outside-month' : '',
-            users.length ? 'busy-day' : '',
+            people.some((person) => !person.hours) ? 'busy-day' : '',
             dayProposals.some((proposal) => proposal.calendarStatus === 'pending') ? 'proposal-pending-day' : '',
             dayProposals.some((proposal) => proposal.calendarStatus === 'accepted') ? 'proposal-accepted-day' : '',
             isSameDay(day, today) ? 'today' : '',
@@ -44,9 +44,13 @@ export function MonthCalendar({ visibleDate, slots, proposals }) {
           return (
             <div className={className} key={day.toISOString()}>
               <div className="day-number">{day.getDate()}</div>
-              {users.length > 0 && (
+              {people.length > 0 && (
                 <div className="busy-users">
-                  {users.map((user) => <span key={user}>{user}</span>)}
+                  {people.map((person) => (
+                    <span className={person.hours ? 'busy-hours' : ''} key={person.username} title={describeBusyPerson(person)}>
+                      {describeBusyPerson(person)}
+                    </span>
+                  ))}
                 </div>
               )}
               {dayProposals.length > 0 && (
@@ -83,16 +87,17 @@ function MiniMonth({ date, slots, onOpenMonth }) {
       </div>
       <div className="mini-grid">
         {days.map((day) => {
-          const users = getUsersForDate(slots, day);
+          const people = getBusyPeople(slots, day);
           const outside = day.getMonth() !== date.getMonth();
-          const title = users.length ? `${formatDate(day)}: ${users.join(', ')}` : formatDate(day);
+          const title = people.length ? `${formatDate(day)}: ${people.map(describeBusyPerson).join(', ')}` : formatDate(day);
 
           return (
             <div
               className={[
                 'mini-day',
                 outside ? 'outside-month' : '',
-                users.length ? 'busy-marker' : '',
+                people.length ? 'busy-marker' : '',
+                people.length && people.every((person) => person.hours) ? 'busy-hours' : '',
               ].filter(Boolean).join(' ')}
               key={day.toISOString()}
               title={title}
@@ -157,7 +162,8 @@ export function EventsCalendar({ visibleDate, slots, proposals }) {
                     <span className="event-kind busy">Zajęte</span>
                     <div className="event-details">
                       <b>{item.slot.username}</b>
-                      <span>{formatSlotDateRange(item.slot)}</span>
+                      <span>{formatProposalDateRange(item.slot)}</span>
+                      {item.slot.repeat && <small>{describeRepeat(item.slot)}</small>}
                     </div>
                   </article>
                 );

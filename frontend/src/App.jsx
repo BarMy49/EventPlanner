@@ -7,6 +7,7 @@ import PanelTabs, { MOBILE_TABS, SIDE_TABS } from './components/PanelTabs.jsx';
 import ProposalsPanel from './components/ProposalsPanel.jsx';
 import UsersPanel from './components/UsersPanel.jsx';
 import { useAppData } from './hooks/useAppData.js';
+import { useBusyOccurrences } from './hooks/useBusyOccurrences.js';
 import { useGoogleCalendar } from './hooks/useGoogleCalendar.js';
 import { useTheme } from './hooks/useTheme.js';
 import { MONTH_FORMATTER, YEAR_FORMATTER, addMonths, addYears, startOfDay } from './utils/calendar.js';
@@ -22,6 +23,7 @@ function App() {
   const [calendarView, setCalendarView] = useState('month');
   const [leftPanel, setLeftPanel] = useState('slots');
   const [mobilePanel, setMobilePanel] = useState('slots');
+  const busyOccurrences = useBusyOccurrences({ api, currentUser, busy, visibleDate, calendarView, setMessage });
 
   function navigateCalendar(direction) {
     setVisibleDate((date) => (
@@ -63,7 +65,7 @@ function App() {
       <div className={currentUser?.is_admin ? 'side-column admin-side-column' : 'side-column'}>
         <PanelTabs className="side-tabs" label="Lewy panel" tabs={SIDE_TABS} active={leftPanel} onChange={setLeftPanel} />
         <BusyPanel className={panelClass('slots')} busy={busy} {...panelProps} />
-        <ProposalsPanel className={panelClass('proposals')} proposals={proposals} {...panelProps} />
+        <ProposalsPanel className={panelClass('proposals')} proposals={proposals} busy={busy} {...panelProps} />
         <UsersPanel className={panelClass('users')} {...panelProps} />
       </div>
 
@@ -71,7 +73,7 @@ function App() {
         calendarTitle={calendarTitle}
         calendarView={calendarView}
         visibleDate={visibleDate}
-        slots={busy}
+        slots={busyOccurrences}
         proposals={proposals}
         mobileActive={mobilePanel === 'calendar'}
         onNavigate={navigateCalendar}

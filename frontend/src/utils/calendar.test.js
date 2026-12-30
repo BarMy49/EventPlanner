@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { buildBusyPayload, getProposalsForDate, getUsersForDate, proposalCalendarStatus, proposalStatusLabel } from './calendar.js';
+import { buildDateRange, getProposalsForDate, proposalCalendarStatus, proposalStatusLabel } from './calendar.js';
 
 describe('calendar utilities', () => {
-  it('turns inclusive date inputs into an all-day API range', () => {
-    const payload = buildBusyPayload('2026-05-10', '2026-05-12');
-    expect(new Date(payload.end_time).getTime()).toBeGreaterThan(new Date(payload.start_time).getTime());
+  it('turns date inputs into an API range that includes the last whole day', () => {
+    const days = { start: '2026-05-10', end: '2026-05-12', startTime: '18:30', endTime: '01:00' };
+    expect(buildDateRange({ ...days, isAllDay: true })).toEqual({
+      start_time: new Date(2026, 4, 10).toISOString(), end_time: new Date(2026, 4, 13).toISOString(),
+    });
+    expect(buildDateRange({ ...days, isAllDay: false })).toEqual({
+      start_time: new Date(2026, 4, 10, 18, 30).toISOString(), end_time: new Date(2026, 4, 12, 1).toISOString(),
+    });
   });
 
-  it('finds users with overlapping busy ranges', () => {
-    const users = getUsersForDate([{ username: 'anna', start_time: '2026-05-09T22:00:00Z', end_time: '2026-05-11T22:00:00Z' }], new Date(2026, 4, 10));
-    expect(users).toEqual(['anna']);
+  it('refuses a range that ends before it starts or has an empty field', () => {
+    const day = { start: '2026-05-10', end: '2026-05-10', isAllDay: false, startTime: '18:00', endTime: '17:00' };
+    expect(() => buildDateRange(day)).toThrow('Koniec musi być późniejszy');
+    expect(() => buildDateRange({ ...day, endTime: '' })).toThrow('Koniec musi być późniejszy');
+    expect(() => buildDateRange({ ...day, start: '', isAllDay: true })).toThrow('Koniec musi być późniejszy');
   });
 
   it('renders only open and created proposals on the calendar', () => {
