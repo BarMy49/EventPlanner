@@ -239,3 +239,19 @@ def test_a_database_from_before_busy_hours_is_upgraded(data_file):
         "id": 4, "user_id": 1, "start_time": "2026-01-10T00:00:00+00:00", "end_time": "2026-01-12T00:00:00+00:00",
         "is_all_day": True, "repeat": None, "repeat_until": None, "time_zone": None,
     }]
+
+
+def test_people_outside_the_group_stay_hidden(client, people):
+    headers, ids = people
+    add_busy(client, headers["bob"], at(6, 4), at(6, 5))
+    outsider = register(client, "olga", in_shared_group=False)["id"]
+    olga = auth(client, "olga", "password1")
+    add_busy(client, olga, at(6, 11), at(6, 12))
+
+    period = at(6, 1), at(6, 30)
+    assert busy_dates(client, headers["anna"], *period) == ["06-04 00:00 - 06-05 00:00"]
+    assert busy_dates(client, olga, *period) == ["06-11 00:00 - 06-12 00:00"]
+    assert [item["users"] for item in client.get("/busy/common", headers=headers["anna"]).json()] == [["bob"]]
+    chosen = {"participant_user_ids": [ids["bob"], outsider]}
+    ask(client, people, "conflicts", status=404, start_time=period[0], end_time=period[1], **chosen)
+    ask(client, people, "suggestions", status=404, first_day=f"{YEAR}-06-01", last_day=f"{YEAR}-06-30", **chosen)

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Save, X } from 'lucide-react';
 
-export default function UserEditForm({ user, isCurrentUser, api, save, onClose }) {
+export default function UserEditForm({ user, api, save, onClose }) {
   const [username, setUsername] = useState(user.username);
   const [password, setPassword] = useState('');
   const [isAdmin, setIsAdmin] = useState(Boolean(user.is_admin));
@@ -22,7 +22,6 @@ export default function UserEditForm({ user, isCurrentUser, api, save, onClose }
         onChange={e => setUsername(e.target.value)}
         minLength={3}
         maxLength={80}
-        disabled={isCurrentUser}
         required
       />
     </label>
@@ -39,7 +38,7 @@ export default function UserEditForm({ user, isCurrentUser, api, save, onClose }
       />
     </label>
     <label className="checkbox-label">
-      <input type="checkbox" checked={isAdmin} onChange={e => setIsAdmin(e.target.checked)} disabled={isCurrentUser} />
+      <input type="checkbox" checked={isAdmin} onChange={e => setIsAdmin(e.target.checked)} />
       Admin
     </label>
     <div className="user-actions">
