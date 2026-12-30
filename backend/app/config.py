@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 DEFAULT_ADMIN_USERNAME = "admin"
 DEFAULT_ADMIN_PASSWORD = "admin123"
@@ -27,6 +28,19 @@ def cors_origins() -> list[str]:
     if not raw:
         return DEFAULT_CORS_ORIGINS
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+def event_time_zone_name() -> str:
+    return os.getenv("EVENT_TIME_ZONE", DEFAULT_EVENT_TIME_ZONE).strip() or DEFAULT_EVENT_TIME_ZONE
+
+
+def push_contact() -> str:
+    """Push services want an address of the sender. This is the address of the app."""
+    for address in (os.getenv("APP_PUBLIC_URL", ""), *cors_origins()):
+        url = urlsplit(address.strip())
+        if url.scheme == "https" and url.hostname:
+            return f"https://{url.hostname}"
+    return "https://localhost"
 
 
 def google_calendar_config() -> GoogleCalendarConfig | None:
@@ -57,6 +71,6 @@ def google_calendar_config() -> GoogleCalendarConfig | None:
         redirect_uri=redirect_uri,
         token_encryption_key=token_encryption_key,
         app_public_url=(os.getenv("APP_PUBLIC_URL", DEFAULT_APP_PUBLIC_URL).strip() or DEFAULT_APP_PUBLIC_URL).rstrip("/"),
-        event_time_zone=(os.getenv("EVENT_TIME_ZONE", DEFAULT_EVENT_TIME_ZONE).strip() or DEFAULT_EVENT_TIME_ZONE),
+        event_time_zone=event_time_zone_name(),
     )
 

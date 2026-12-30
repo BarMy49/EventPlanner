@@ -1,6 +1,6 @@
 from datetime import datetime
-from typing import Literal
-from pydantic import BaseModel, Field
+from typing import Any, Literal
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=80)
@@ -50,20 +50,36 @@ class CommonBusyOut(BaseModel):
     end_time: datetime
     users: list[str]
 
-class ProposalCreate(BaseModel):
+class ProposalDateIn(BaseModel):
+    start_time: AwareDatetime
+    end_time: AwareDatetime
+
+class ProposalInput(BaseModel):
     title: str = Field(min_length=3, max_length=120)
-    start_time: datetime
-    end_time: datetime
     is_all_day: bool = True
+    dates: list[ProposalDateIn] = Field(min_length=1, max_length=20)
+    vote_deadline: AwareDatetime | None = None
     participant_user_ids: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_a_single_date(cls, data: Any) -> Any:
+        """An event with one date can be sent with start_time and end_time instead of dates."""
+        if isinstance(data, dict) and "dates" not in data and "start_time" in data:
+            return {**data, "dates": [{key: data[key] for key in ("start_time", "end_time") if key in data}]}
+        return data
 
 ProposalOutcome = Literal["created", "cancelled"]
 
 class ProposalClose(BaseModel):
     outcome: ProposalOutcome
+    # The date of a created event. Without it, the date with the best votes.
+    date_id: int | None = None
 
 class ProposalVoteCreate(BaseModel):
     vote: Literal["yes", "no"]
+    # Can be left out if the event has only one date.
+    date_id: int | None = None
 
 class ProposalResults(BaseModel):
     yes_count: int
@@ -72,23 +88,57 @@ class ProposalResults(BaseModel):
     yes_percent: float
     no_percent: float
 
+class ProposalDateOut(BaseModel):
+    id: int
+    start_time: datetime
+    end_time: datetime
+    my_vote: Literal["yes", "no"] | None = None
+    results: ProposalResults | None = None
+
 class ProposalOut(BaseModel):
     id: int
     creator_user_id: int
     creator_username: str
     title: str
+    # The chosen date of a created event, otherwise its first date.
     start_time: datetime
     end_time: datetime
     is_all_day: bool = True
+    dates: list[ProposalDateOut]
+    chosen_date_id: int | None = None
+    vote_deadline: datetime | None = None
+    voting_ends_at: datetime
     status: Literal["open", "closed"]
     outcome: ProposalOutcome | None = None
     created_at: datetime
     closed_at: datetime | None = None
     participants: list[UserOut] = Field(default_factory=list)
-    my_vote: Literal["yes", "no"] | None = None
+    pending_voters: list[UserOut] = Field(default_factory=list)
     can_manage: bool = False
     can_close: bool = False
-    results: ProposalResults | None = None
+
+
+class NotificationOut(BaseModel):
+    id: int
+    proposal_id: int | None = None
+    title: str
+    body: str
+    created_at: datetime
+    is_read: bool
+
+class PushKeyOut(BaseModel):
+    public_key: str
+
+class PushSubscriptionKeys(BaseModel):
+    p256dh: str = Field(max_length=200)
+    auth: str = Field(max_length=100)
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(max_length=2000)
+    keys: PushSubscriptionKeys
+
+class PushSubscriptionRemove(BaseModel):
+    endpoint: str
 
 
 class GoogleCalendarConnectOut(BaseModel):

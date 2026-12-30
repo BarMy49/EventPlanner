@@ -50,7 +50,10 @@ def sync_proposal(service: GoogleCalendarService, proposal_id: int) -> None:
 
 
 def remove_proposal_events(service: GoogleCalendarService, proposal: dict) -> None:
-    """Call this after the proposal is deleted, so that no later sync adds its events again."""
+    """Removes the events of all dates in the proposal.
+
+    Call this after the dates are deleted, so that no later sync adds their events again.
+    """
     def update(user: dict, _: dict) -> None:
         service.delete_proposal_events({"users": [user]}, proposal)
 
@@ -75,7 +78,7 @@ def _connected_user_ids(store: dict, proposal: dict) -> list[int]:
     user_ids = []
     for user in store["users"]:
         calendar = user.get("google_calendar", {})
-        has_event = str(proposal["id"]) in calendar.get("event_links", {})
+        has_event = any(str(date["id"]) in calendar.get("event_links", {}) for date in proposal["dates"])
         if calendar.get("refresh_token") and (user["id"] in involved or has_event):
             user_ids.append(user["id"])
     return user_ids

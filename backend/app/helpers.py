@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
 from fastapi import HTTPException
-from .schemas import UserOut, BusySlotOut, ProposalOut
+from .schemas import UserOut, BusySlotOut, ProposalDateOut, ProposalOut
 from .auth import hash_password, verify_password
-from .store import transaction
+from .store import parse_time, transaction
 from .config import admin_credentials
 
 def user_public(user: dict) -> UserOut:
@@ -49,15 +49,15 @@ def resolve_target_user_id(user_id: int | None, current_user: dict, store: dict,
         raise HTTPException(status_code=404, detail="Target user not found")
     return target_user_id
 
-def proposal_results(proposal: dict) -> dict:
-    participant_ids = set(proposal.get("participant_user_ids", []))
+def date_results(proposal: dict, date: dict) -> dict:
+    participant_ids = set(proposal["participant_user_ids"])
     votes = [
-        vote
-        for vote in proposal.get("votes", [])
-        if vote.get("user_id") in participant_ids
+        vote["vote"]
+        for vote in proposal["votes"]
+        if vote["date_id"] == date["id"] and vote["user_id"] in participant_ids
     ]
-    yes_count = sum(1 for vote in votes if vote.get("vote") == "yes")
-    no_count = sum(1 for vote in votes if vote.get("vote") == "no")
+    yes_count = votes.count("yes")
+    no_count = votes.count("no")
     total_votes = yes_count + no_count
 
     return {
@@ -68,14 +68,59 @@ def proposal_results(proposal: dict) -> dict:
         "no_percent": round((no_count / total_votes) * 100, 1) if total_votes else 0,
     }
 
+def best_date(proposal: dict, dates: list[dict]) -> dict | None:
+    """The date with the most votes for it, then the fewest against, then the earliest."""
+    def rank(date: dict) -> tuple:
+        results = date_results(proposal, date)
+        return -results["yes_count"], results["no_count"], parse_time(date["start_time"])
+    return min(dates, key=rank, default=None)
+
+def winning_date(proposal: dict) -> dict | None:
+    """The best of the dates that have more votes for them than against, if there is one."""
+    results = [(date, date_results(proposal, date)) for date in proposal["dates"]]
+    return best_date(proposal, [date for date, result in results if result["yes_count"] > result["no_count"]])
+
 def proposal_outcome(proposal: dict) -> str | None:
-    """How a closed proposal ended: the admin's choice if there is one, otherwise the majority of votes."""
+    """How a closed proposal ended. Ones closed by older versions may lack an outcome, so their votes decide."""
     if proposal.get("status") != "closed":
         return None
-    if proposal.get("outcome"):
-        return proposal["outcome"]
-    results = proposal_results(proposal)
-    return "created" if results["yes_count"] > results["no_count"] else "cancelled"
+    return proposal.get("outcome") or ("created" if winning_date(proposal) else "cancelled")
+
+def chosen_date(proposal: dict) -> dict | None:
+    """The date of an event that ended as created. Older versions did not save it, but had only one date."""
+    if proposal_outcome(proposal) != "created":
+        return None
+    chosen_id = proposal.get("chosen_date_id")
+    return next((date for date in proposal["dates"] if date["id"] == chosen_id), proposal["dates"][0])
+
+def vote_for(proposal: dict, user_id: int, date_id: int) -> str | None:
+    return next(
+        (vote["vote"] for vote in proposal["votes"] if vote["user_id"] == user_id and vote["date_id"] == date_id),
+        None,
+    )
+
+def pending_voter_ids(proposal: dict) -> list[int]:
+    """Participants who have not voted on every date yet."""
+    return [
+        user_id
+        for user_id in proposal["participant_user_ids"]
+        if any(vote_for(proposal, user_id, date["id"]) is None for date in proposal["dates"])
+    ]
+
+def voting_ends_at(proposal: dict) -> datetime:
+    """The deadline, or else the start of the first date. An event added after that start gets until its end."""
+    if proposal.get("vote_deadline"):
+        return parse_time(proposal["vote_deadline"])
+    first_start = min(parse_time(date["start_time"]) for date in proposal["dates"])
+    if parse_time(proposal["created_at"]) < first_start:
+        return first_start
+    return first_end(proposal)
+
+def first_end(proposal: dict) -> datetime:
+    return min(parse_time(date["end_time"]) for date in proposal["dates"])
+
+def voting_has_ended(proposal: dict) -> bool:
+    return proposal.get("status") != "closed" and voting_ends_at(proposal) <= datetime.now(timezone.utc)
 
 def proposal_participants(proposal: dict, users_by_id: dict[int, dict]) -> list[UserOut]:
     participants = []
@@ -92,23 +137,58 @@ def proposal_visible_to_user(proposal: dict, current_user: dict) -> bool:
         or current_user["id"] in proposal.get("participant_user_ids", [])
     )
 
-def close_proposal_record(proposal: dict, outcome: str | None = None) -> None:
+def close_proposal_record(proposal: dict, outcome: str | None = None, date_id: int | None = None) -> None:
+    """Ends the voting. Whatever is not chosen here, the outcome or the date, is decided by the votes."""
+    winner = winning_date(proposal)
+    if outcome is None:
+        outcome = "created" if winner else "cancelled"
+    if outcome == "created" and date_id is None:
+        date_id = (winner or best_date(proposal, proposal["dates"]))["id"]
     proposal["status"] = "closed"
     proposal["outcome"] = outcome
+    proposal["chosen_date_id"] = date_id if outcome == "created" else None
     proposal["closed_at"] = now_iso()
 
-def close_proposal_if_all_voted(proposal: dict) -> None:
-    if proposal.get("status") == "closed":
-        return
+def close_proposal_if_all_voted(proposal: dict) -> bool:
+    """Returns whether the proposal was closed now."""
+    if proposal.get("status") == "closed" or pending_voter_ids(proposal):
+        return False
+    close_proposal_record(proposal)
+    return True
 
-    participant_ids = set(proposal.get("participant_user_ids", []))
-    voter_ids = {
-        vote.get("user_id")
-        for vote in proposal.get("votes", [])
-        if vote.get("user_id") in participant_ids
-    }
-    if participant_ids and participant_ids <= voter_ids:
-        close_proposal_record(proposal)
+def set_proposal_dates(store: dict, proposal: dict, dates: list[tuple[datetime, datetime]]) -> list[dict]:
+    """Replaces the proposed dates and returns the removed ones. Unchanged dates keep their ID and votes."""
+    before = {(parse_time(date["start_time"]), parse_time(date["end_time"])): date for date in proposal["dates"]}
+    after = []
+    for start_time, end_time in sorted(set(dates)):
+        date = before.pop((start_time, end_time), None)
+        if not date:
+            date = {
+                "id": store["next_date_id"],
+                "start_time": start_time.isoformat(),
+                "end_time": end_time.isoformat(),
+            }
+            store["next_date_id"] += 1
+        after.append(date)
+    proposal["dates"] = after
+    return list(before.values())
+
+def drop_stale_votes(proposal: dict) -> None:
+    """Drops votes on removed dates and votes of people who are no longer participants."""
+    date_ids = {date["id"] for date in proposal["dates"]}
+    participant_ids = set(proposal["participant_user_ids"])
+    proposal["votes"] = [
+        vote
+        for vote in proposal["votes"]
+        if vote["date_id"] in date_ids and vote["user_id"] in participant_ids
+    ]
+
+def require_time_to_vote(proposal: dict) -> None:
+    deadline = proposal.get("vote_deadline")
+    if deadline and parse_time(deadline) > first_end(proposal):
+        raise HTTPException(status_code=400, detail="The voting deadline must be before the end of the first date")
+    if voting_has_ended(proposal):
+        raise HTTPException(status_code=400, detail="Voting would already be over. Choose a later date or deadline")
 
 def resolve_participant_user_ids(store: dict, participant_user_ids: list[int], current_user: dict) -> list[int]:
     participant_ids = []
@@ -130,35 +210,43 @@ def resolve_participant_user_ids(store: dict, participant_user_ids: list[int], c
 
 def proposal_public(proposal: dict, users_by_id: dict[int, dict], current_user: dict) -> ProposalOut:
     creator = users_by_id.get(proposal["creator_user_id"])
-    participant_ids = set(proposal.get("participant_user_ids", []))
-    my_vote = next(
-        (
-            vote.get("vote")
-            for vote in proposal.get("votes", [])
-            if vote.get("user_id") == current_user["id"] and current_user["id"] in participant_ids
-        ),
-        None,
-    )
+    is_participant = current_user["id"] in proposal["participant_user_ids"]
+    is_open = proposal["status"] == "open"
     can_manage = proposal["creator_user_id"] == current_user["id"] or is_admin(current_user)
-    status_value = proposal.get("status", "open")
+    chosen = chosen_date(proposal)
+    main_date = chosen or proposal["dates"][0]
 
     return ProposalOut(
         id=proposal["id"],
         creator_user_id=proposal["creator_user_id"],
         creator_username=creator["username"] if creator else "unknown",
         title=proposal["title"],
-        start_time=datetime.fromisoformat(proposal["start_time"]),
-        end_time=datetime.fromisoformat(proposal["end_time"]),
-        is_all_day=proposal.get("is_all_day", True),
-        status=status_value,
+        start_time=parse_time(main_date["start_time"]),
+        end_time=parse_time(main_date["end_time"]),
+        is_all_day=proposal["is_all_day"],
+        dates=[
+            ProposalDateOut(
+                id=date["id"],
+                start_time=parse_time(date["start_time"]),
+                end_time=parse_time(date["end_time"]),
+                my_vote=vote_for(proposal, current_user["id"], date["id"]) if is_participant else None,
+                results=None if is_open else date_results(proposal, date),
+            )
+            for date in proposal["dates"]
+        ],
+        chosen_date_id=chosen["id"] if chosen else None,
+        vote_deadline=parse_time(proposal["vote_deadline"]) if proposal.get("vote_deadline") else None,
+        voting_ends_at=voting_ends_at(proposal),
+        status=proposal["status"],
         outcome=proposal_outcome(proposal),
-        created_at=datetime.fromisoformat(proposal["created_at"]),
-        closed_at=datetime.fromisoformat(proposal["closed_at"]) if proposal.get("closed_at") else None,
+        created_at=parse_time(proposal["created_at"]),
+        closed_at=parse_time(proposal["closed_at"]) if proposal.get("closed_at") else None,
         participants=proposal_participants(proposal, users_by_id),
-        my_vote=my_vote,
+        pending_voters=[
+            user_public(users_by_id[user_id]) for user_id in pending_voter_ids(proposal) if user_id in users_by_id
+        ],
         can_manage=can_manage,
-        can_close=is_admin(current_user) and status_value == "open",
-        results=proposal_results(proposal) if status_value == "closed" else None,
+        can_close=can_manage and is_open,
     )
 
 def find_proposal(store: dict, proposal_id: int) -> dict:
@@ -171,9 +259,9 @@ def require_proposal_manager(proposal: dict, current_user: dict) -> None:
     if proposal["creator_user_id"] != current_user["id"] and not is_admin(current_user):
         raise HTTPException(status_code=403, detail="Only the creator or admin can manage this event")
 
-def require_proposal_closer(current_user: dict) -> None:
-    if not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Only admins can close event proposals")
+def require_proposal_date(proposal: dict, date_id: int) -> None:
+    if all(date["id"] != date_id for date in proposal["dates"]):
+        raise HTTPException(status_code=404, detail="This event has no such date")
 
 def ensure_admin_user() -> None:
     username, password = admin_credentials()

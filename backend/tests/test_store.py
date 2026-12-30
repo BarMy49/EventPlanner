@@ -79,10 +79,11 @@ def test_first_start_imports_the_old_data_file(data_file):
         assert [(s["id"], s["username"]) for s in slots] == [(3, "Zażółć"), (7, "unknown")]
 
         kino, gory = client.get("/proposals", headers=anna).json()
-        assert (kino["title"], kino["status"], kino["is_all_day"], kino["my_vote"]) == ("Kino", "open", False, None)
-        assert (gory["title"], gory["status"], gory["is_all_day"], gory["my_vote"]) == ("Góry", "closed", True, "yes")
+        assert (kino["title"], kino["status"], kino["is_all_day"], kino["dates"][0]["my_vote"]) == ("Kino", "open", False, None)
+        assert (gory["title"], gory["status"], gory["is_all_day"], gory["dates"][0]["my_vote"]) == ("Góry", "closed", True, "yes")
         assert [p["id"] for p in gory["participants"]] == [5, 2]
-        assert gory["results"]["yes_count"] == gory["results"]["no_count"] == 1
+        results = gory["dates"][0]["results"]
+        assert results["yes_count"] == results["no_count"] == 1
         assert (kino["outcome"], gory["outcome"]) == (None, "cancelled")
 
         # Deleted records keep their IDs, so a new record never takes over an old one's.
@@ -186,7 +187,8 @@ def test_edits_and_deletes_reach_the_database(client, admin_headers):
     assert client.put(f"/busy/{slot['id']}", json=moved, headers=admin_headers).json()["username"] == "bob"
     client.post("/busy", json={**SLOT, "user_id": anna["id"]}, headers=admin_headers)
 
-    proposal = {"title": "Trip", **SLOT, "participant_user_ids": [bob["id"], anna["id"], carl["id"]]}
+    dates = {"start_time": "2099-01-10T00:00:00+00:00", "end_time": "2099-01-12T00:00:00+00:00"}
+    proposal = {"title": "Trip", **dates, "participant_user_ids": [bob["id"], anna["id"], carl["id"]]}
     kept = client.post("/proposals", json=proposal, headers=admin_headers).json()
     anna_headers = auth(client, "anna", "password1")
     by_anna = {**proposal, "participant_user_ids": [bob["id"]]}
