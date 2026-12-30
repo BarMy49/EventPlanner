@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from fastapi import HTTPException
-from .schemas import UserOut, BusySlotOut, ProposalDateOut, ProposalOut
+from .schemas import UserOut, BusySlotCreate, BusySlotOut, ProposalDateOut, ProposalOut
 from .auth import hash_password, set_password, verify_password
 from .store import parse_time, transaction
-from .config import admin_credentials
+from .config import admin_credentials, event_time_zone
 from .groups import visible_user_ids
 
 def user_public(user: dict) -> UserOut:
@@ -15,9 +16,33 @@ def slot_public(slot: dict, users_by_id: dict[int, dict]) -> BusySlotOut:
         id=slot["id"],
         user_id=slot["user_id"],
         username=user["username"] if user else "unknown",
-        start_time=datetime.fromisoformat(slot["start_time"]),
-        end_time=datetime.fromisoformat(slot["end_time"]),
+        start_time=parse_time(slot["start_time"]),
+        end_time=parse_time(slot["end_time"]),
+        is_all_day=slot["is_all_day"],
+        repeat=slot["repeat"],
+        repeat_until=slot["repeat_until"],
     )
+
+def slot_fields(data: BusySlotCreate) -> dict:
+    """The saved form of the dates in a busy slot request."""
+    if data.end_time <= data.start_time:
+        raise HTTPException(status_code=400, detail="end_time must be after start_time")
+    fields = {
+        "start_time": data.start_time.isoformat(),
+        "end_time": data.end_time.isoformat(),
+        "is_all_day": data.is_all_day,
+        "repeat": data.repeat,
+        "repeat_until": None,
+        "time_zone": None,
+    }
+    if data.repeat:
+        # Kept with the slot, so that repeats stay at the same local time all year.
+        fields["time_zone"] = data.time_zone or event_time_zone()
+        if data.repeat_until:
+            if data.repeat_until < data.start_time.astimezone(ZoneInfo(fields["time_zone"])).date():
+                raise HTTPException(status_code=400, detail="repeat_until must not be before start_time")
+            fields["repeat_until"] = data.repeat_until.isoformat()
+    return fields
 
 def is_admin(user: dict) -> bool:
     return bool(user.get("is_admin"))

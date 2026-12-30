@@ -6,9 +6,11 @@ MVP aplikacji do planowania eventów.
 - Dane: baza SQLite w jednym pliku, bez osobnego serwera bazy
 - Frontend: React + Vite
 - Użytkownicy tworzą konta
-- Każdy dodaje terminy, kiedy nie może
+- Każdy dodaje terminy, kiedy nie może: całe dni albo wybrane godziny, jednorazowo albo z powtarzaniem
 - Kalendarz pokazuje wspólne zajęte terminy
 - Użytkownicy tworzą propozycje dat spotkań/wyjazdów i głosują za albo przeciw
+- Formularz wydarzenia podpowiada terminy, w których autor i uczestnicy są wolni, i ostrzega, gdy ktoś jest zajęty.
+  Utworzone wydarzenia też zajmują czas, chyba że ktoś głosował przeciw
 - Administrator może dodawać, edytować i usuwać terminy wszystkich użytkowników
 - Administrator może zakończyć głosowanie w dowolnym momencie, tworząc albo odwołując wydarzenie, niezależnie od oddanych głosów
 - Administrator może tworzyć, edytować i usuwać konta użytkowników

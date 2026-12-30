@@ -51,6 +51,10 @@ export function formatDate(date) {
   return DATE_FORMATTER.format(date);
 }
 
+export function formatTime(date) {
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function isSameDay(a, b) {
   return a.getFullYear() === b.getFullYear()
     && a.getMonth() === b.getMonth()
@@ -68,30 +72,14 @@ export function getMonthActualDays(date) {
   return Array.from({ length: daysInMonth }, (_, day) => new Date(date.getFullYear(), date.getMonth(), day + 1));
 }
 
-export function getUsersForDate(slots, date) {
-  const dayStart = startOfDay(date);
-  const dayEnd = addDays(dayStart, 1);
-  const users = new Set();
-
-  slots.forEach((slot) => {
-    if (new Date(slot.start_time) < dayEnd && new Date(slot.end_time) > dayStart) {
-      if (Array.isArray(slot.users)) {
-        slot.users.forEach((user) => users.add(user));
-      } else if (slot.username) {
-        users.add(slot.username);
-      }
-    }
-  });
-
-  return [...users].sort();
+export function getSlotsBetween(slots, start, end) {
+  return slots.filter((slot) => new Date(slot.start_time) < end && new Date(slot.end_time) > start);
 }
 
 export function getSlotsForDate(slots, date) {
   const dayStart = startOfDay(date);
-  const dayEnd = addDays(dayStart, 1);
 
-  return slots
-    .filter((slot) => new Date(slot.start_time) < dayEnd && new Date(slot.end_time) > dayStart)
+  return getSlotsBetween(slots, dayStart, addDays(dayStart, 1))
     .sort((a, b) => new Date(a.start_time) - new Date(b.start_time) || a.username.localeCompare(b.username));
 }
 
@@ -113,30 +101,34 @@ export function proposalStatusLabel(proposal) {
   return 'Głosowanie';
 }
 
+// Each result is an event with one of its dates: every proposed one while people vote, then the chosen one.
 export function getProposalsForDate(proposals, date) {
   const dayStart = startOfDay(date);
   const dayEnd = addDays(dayStart, 1);
 
   return proposals
     .map((proposal) => ({ ...proposal, calendarStatus: proposalCalendarStatus(proposal) }))
-    .filter((proposal) => (
-      proposal.calendarStatus
-      && new Date(proposal.start_time) < dayEnd
-      && new Date(proposal.end_time) > dayStart
+    .filter((proposal) => proposal.calendarStatus)
+    .flatMap((proposal) => (
+      proposal.dates
+        .filter((option) => proposal.status === 'open' || option.id === proposal.chosen_date_id)
+        .map((option) => ({ ...proposal, start_time: option.start_time, end_time: option.end_time, calendarKey: `proposal-${proposal.id}-${option.id}` }))
     ))
+    .filter((proposal) => new Date(proposal.start_time) < dayEnd && new Date(proposal.end_time) > dayStart)
     .sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
 }
 
 export function getCalendarItemsForDate(slots, proposals, date) {
   const busyItems = getSlotsForDate(slots, date).map((slot) => ({
-    id: `busy-${slot.id}`,
+    // A repeating slot can appear twice in one day: the end of one night and the start of the next.
+    id: `busy-${slot.id}-${slot.start_time}`,
     type: 'busy',
     start_time: slot.start_time,
     end_time: slot.end_time,
     slot,
   }));
   const proposalItems = getProposalsForDate(proposals, date).map((proposal) => ({
-    id: `proposal-${proposal.id}`,
+    id: proposal.calendarKey,
     type: 'proposal',
     status: proposal.calendarStatus,
     start_time: proposal.start_time,
@@ -171,14 +163,6 @@ export function formatSlotDateRange(slot) {
     : `${formatDate(startDate)} - ${formatDate(endDate)}`;
 }
 
-export function getSlotStartInputValue(slot) {
-  return toDateInputValue(startOfDay(new Date(slot.start_time)));
-}
-
-export function getSlotEndInputValue(slot) {
-  return toDateInputValue(displayEndDate(slot.end_time));
-}
-
 export function updateRangeStart(nextStart, currentEnd, setStartValue, setEndValue) {
   setStartValue(nextStart);
   if (nextStart && currentEnd && currentEnd < nextStart) {
@@ -193,64 +177,20 @@ export function updateRangeEnd(nextEnd, currentStart, setStartValue, setEndValue
   }
 }
 
-export function buildBusyPayload(startValue, endValue, userId) {
-  const startDate = startOfDay(fromDateInputValue(startValue));
-  const endDate = addDays(startOfDay(fromDateInputValue(endValue)), 1);
-  if (endDate <= startDate) {
-    throw new Error('Data końca nie może być wcześniejsza niż data początku.');
-  }
-
-  const payload = {
-    start_time: startDate.toISOString(),
-    end_time: endDate.toISOString(),
-  };
-
-  if (userId) {
-    payload.user_id = Number(userId);
-  }
-
-  return payload;
-}
-
-export function buildProposalPayload(titleValue, startValue, endValue, participantIds, isAllDay = true, startTimeValue = '12:00', endTimeValue = '13:00') {
-  const title = titleValue.trim();
-  if (!title) {
-    throw new Error('Podaj nazwę wydarzenia.');
-  }
-
-  const participantUserIds = [...new Set(participantIds.map(Number).filter(Boolean))];
-  if (participantUserIds.length === 0) {
-    throw new Error('Wybierz co najmniej jednego uczestnika wydarzenia.');
-  }
-
-  let startIso, endIso;
+// Turns date and time inputs into the times sent to the API. Whole days include the last one.
+export function buildDateRange({ start, end, isAllDay, startTime, endTime }) {
+  const startDate = fromDateInputValue(start);
+  let endDate = fromDateInputValue(end);
   if (isAllDay) {
-    const payload = buildBusyPayload(startValue, endValue);
-    startIso = payload.start_time;
-    endIso = payload.end_time;
+    endDate = addDays(endDate, 1);
   } else {
-    const startDate = fromDateInputValue(startValue);
-    const [startH, startM] = startTimeValue.split(':');
-    startDate.setHours(Number(startH), Number(startM));
-
-    const endDate = fromDateInputValue(endValue);
-    const [endH, endM] = endTimeValue.split(':');
-    endDate.setHours(Number(endH), Number(endM));
-
-    if (endDate <= startDate) {
-      throw new Error('Data i godzina końca nie mogą być wcześniejsze.');
-    }
-    startIso = startDate.toISOString();
-    endIso = endDate.toISOString();
+    startDate.setHours(...startTime.split(':').map(Number));
+    endDate.setHours(...endTime.split(':').map(Number));
   }
-
-  return {
-    title,
-    start_time: startIso,
-    end_time: endIso,
-    is_all_day: isAllDay,
-    participant_user_ids: participantUserIds,
-  };
+  if (!(endDate > startDate)) {
+    throw new Error('Koniec musi być późniejszy niż początek.');
+  }
+  return { start_time: startDate.toISOString(), end_time: endDate.toISOString() };
 }
 
 export function formatProposalParticipants(proposal) {

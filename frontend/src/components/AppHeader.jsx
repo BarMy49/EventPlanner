@@ -1,4 +1,5 @@
 import { CalendarPlus, LogOut, RefreshCw, Unplug } from 'lucide-react';
+import NotificationBell from './NotificationBell.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 
 export default function AppHeader({
@@ -6,6 +7,7 @@ export default function AppHeader({
   theme,
   calendarConnection,
   calendarBusy,
+  notificationProps,
   onConnectCalendar,
   onSyncCalendar,
   onDisconnectCalendar,
@@ -23,6 +25,7 @@ export default function AppHeader({
     </div>
     <div className="header-actions">
       <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+      <NotificationBell {...notificationProps} />
       {calendarAvailable && !calendarConnected && (
         <button type="button" className="secondary" onClick={onConnectCalendar} disabled={calendarBusy}>
           <CalendarPlus size={18}/> Google Calendar

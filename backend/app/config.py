@@ -30,7 +30,7 @@ def cors_origins() -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
-def event_time_zone_name() -> str:
+def event_time_zone() -> str:
     return os.getenv("EVENT_TIME_ZONE", DEFAULT_EVENT_TIME_ZONE).strip() or DEFAULT_EVENT_TIME_ZONE
 
 
@@ -71,6 +71,6 @@ def google_calendar_config() -> GoogleCalendarConfig | None:
         redirect_uri=redirect_uri,
         token_encryption_key=token_encryption_key,
         app_public_url=(os.getenv("APP_PUBLIC_URL", DEFAULT_APP_PUBLIC_URL).strip() or DEFAULT_APP_PUBLIC_URL).rstrip("/"),
-        event_time_zone=event_time_zone_name(),
+        event_time_zone=event_time_zone(),
     )
 

@@ -40,6 +40,6 @@
 .notification small { font-size: 12px; }
 
 @media (max-width: 640px) {
-  .header-actions .notification-bell > button { width: 44px; }
-  .notification-list { right: auto; left: 0; }
+  /* The bell stands second from the left here, after the 44px theme button and a gap. */
+  .notification-list { right: auto; left: -54px; }
 }

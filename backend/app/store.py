@@ -111,6 +111,13 @@ MIGRATIONS = [
         "INSERT INTO counters (name, value) SELECT 'next_group_id', 2 WHERE EXISTS (SELECT 1 FROM users)",
     ],
     [
+        # Until now, people could only pick whole days.
+        "ALTER TABLE busy_slots ADD COLUMN is_all_day INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE busy_slots ADD COLUMN repeat TEXT",
+        "ALTER TABLE busy_slots ADD COLUMN repeat_until TEXT",
+        "ALTER TABLE busy_slots ADD COLUMN time_zone TEXT",
+    ],
+    [
         # An event can have several proposed dates, and people vote on each of them. Until now an
         # event had exactly one date, so that date gets the ID of its event. This also keeps the
         # links to Google Calendar valid, which now belong to a date.
@@ -156,7 +163,7 @@ MIGRATIONS = [
 ]
 
 COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id", "next_group_id", "next_date_id", "next_notification_id")
-SLOT_COLUMNS = ("user_id", "start_time", "end_time")
+SLOT_COLUMNS = ("user_id", "start_time", "end_time", "is_all_day", "repeat", "repeat_until", "time_zone")
 PROPOSAL_COLUMNS = (
     "creator_user_id", "title", "is_all_day", "status", "outcome", "chosen_date_id", "vote_deadline",
     "created_at", "closed_at",
@@ -314,7 +321,10 @@ def _read(conn: sqlite3.Connection) -> dict[str, Any]:
             {key: row[key] for key in ("endpoint", *SUBSCRIPTION_COLUMNS)},
         )
 
-    slots = [dict(row) for row in conn.execute("SELECT * FROM busy_slots ORDER BY id")]
+    slots = [
+        {**dict(row), "is_all_day": bool(row["is_all_day"])}
+        for row in conn.execute("SELECT * FROM busy_slots ORDER BY id")
+    ]
 
     proposals = {}
     for row in conn.execute("SELECT * FROM proposals ORDER BY id"):

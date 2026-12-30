@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import BusyEditForm from './BusyEditForm.jsx';
 import BusyForm from './BusyForm.jsx';
-import { formatSlotDateRange } from '../utils/calendar.js';
+import { describeRepeat } from '../utils/busy.js';
+import { formatProposalDateRange } from '../utils/calendar.js';
 
 export default function BusyPanel({ className, busy, users, currentUser, api, save, setMessage }) {
   const [editingId, setEditingId] = useState(null);
@@ -30,7 +31,10 @@ export default function BusyPanel({ className, busy, users, currentUser, api, sa
           <BusyEditForm slot={slot} users={users} isAdmin={isAdmin} api={api} save={save} onClose={() => setEditingId(null)} />
         ) : (
           <>
-            <div><b>{slot.username}</b><br />{formatSlotDateRange(slot)}</div>
+            <div>
+              <b>{slot.username}</b><br />{formatProposalDateRange(slot)}
+              {slot.repeat && <small>{describeRepeat(slot)}</small>}
+            </div>
             {canManage(slot) && (
               <div className="slot-actions">
                 <button type="button" className="secondary action-icon" onClick={() => startEditing(slot.id)} title="Edytuj wpis"><Pencil size={16}/></button>

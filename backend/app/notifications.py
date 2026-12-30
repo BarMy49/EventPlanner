@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends
 
 from .auth import get_current_user
-from .config import DEFAULT_EVENT_TIME_ZONE, event_time_zone_name
+from .config import DEFAULT_EVENT_TIME_ZONE, event_time_zone
 from .helpers import chosen_date, find_user_by_id, now_iso, voting_ends_at
 from .schemas import NotificationOut
 from .store import parse_time, transaction
@@ -93,7 +93,7 @@ def drop_notifications_of_deleted_proposals(store: dict) -> None:
 
 def _local(time: datetime) -> datetime:
     try:
-        return time.astimezone(ZoneInfo(event_time_zone_name()))
+        return time.astimezone(ZoneInfo(event_time_zone()))
     except (KeyError, ValueError, OSError):
         return time.astimezone(ZoneInfo(DEFAULT_EVENT_TIME_ZONE))
 
