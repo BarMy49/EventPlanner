@@ -101,8 +101,7 @@ def future_proposal(votes=None, status="open"):
         "id": 44,
         "creator_user_id": 1,
         "title": "Weekend",
-        "start_time": start.isoformat(),
-        "end_time": end.isoformat(),
+        "dates": [{"id": 44, "start_time": start.isoformat(), "end_time": end.isoformat()}],
         "participant_user_ids": [2, 3, 4],
         "status": status,
         "votes": votes or [],
@@ -134,18 +133,18 @@ def test_calendar_lifecycle_reuses_event_id_and_deletes_rejected_event(monkeypat
 
     proposal["status"] = "closed"
     proposal["votes"] = [
-        {"user_id": 2, "vote": "yes"},
-        {"user_id": 3, "vote": "yes"},
-        {"user_id": 4, "vote": "no"},
+        {"user_id": 2, "date_id": 44, "vote": "yes"},
+        {"user_id": 3, "date_id": 44, "vote": "yes"},
+        {"user_id": 4, "date_id": 44, "vote": "no"},
     ]
     service.sync_connected_users_for_proposal(store, proposal)
     assert api.events_api.patched[0]["eventId"] == "google-1"
     assert api.events_api.patched[0]["body"]["summary"] == "Potwierdzone: Weekend"
 
     proposal["votes"] = [
-        {"user_id": 2, "vote": "yes"},
-        {"user_id": 3, "vote": "no"},
-        {"user_id": 4, "vote": "no"},
+        {"user_id": 2, "date_id": 44, "vote": "yes"},
+        {"user_id": 3, "date_id": 44, "vote": "no"},
+        {"user_id": 4, "date_id": 44, "vote": "no"},
     ]
     service.sync_connected_users_for_proposal(store, proposal)
     assert api.events_api.deleted[0]["eventId"] == "google-1"
@@ -161,11 +160,11 @@ def test_calendar_follows_the_ending_chosen_by_an_admin(monkeypatch):
     user = {"id": 1, "google_calendar": {"refresh_token": "encrypted", "event_links": links}}
     store = {"users": [user]}
 
-    created = {**future_proposal([{"user_id": 2, "vote": "no"}], status="closed"), "outcome": "created"}
+    created = {**future_proposal([{"user_id": 2, "date_id": 44, "vote": "no"}], status="closed"), "outcome": "created"}
     service.sync_connected_users_for_proposal(store, created)
     assert api.events_api.patched[0]["body"]["summary"] == "Potwierdzone: Weekend"
 
-    cancelled = {**future_proposal([{"user_id": 2, "vote": "yes"}], status="closed"), "outcome": "cancelled"}
+    cancelled = {**future_proposal([{"user_id": 2, "date_id": 44, "vote": "yes"}], status="closed"), "outcome": "cancelled"}
     service.sync_connected_users_for_proposal(store, cancelled)
     assert api.events_api.deleted[0]["eventId"] == "google-44"
     assert user["google_calendar"]["event_links"] == {}

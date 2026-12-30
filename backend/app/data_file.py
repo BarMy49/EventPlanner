@@ -19,6 +19,7 @@ def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
     data.setdefault("users", [])
     data.setdefault("busy_slots", [])
     data.setdefault("proposals", [])
+    data.setdefault("settings", {})
 
     for user in data["users"]:
         user.setdefault("is_admin", user.get("username") == "admin")
@@ -53,6 +54,15 @@ def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
         proposal["participant_user_ids"] = participant_user_ids
         proposal.setdefault("created_at", "1970-01-01T00:00:00")
         proposal.setdefault("closed_at", None)
+        # An event had exactly one date then. The date gets the ID of its event, as in the
+        # database upgrade, so the links to Google Calendar stay valid.
+        proposal["dates"] = [{
+            "id": proposal["id"],
+            "start_time": proposal.pop("start_time"),
+            "end_time": proposal.pop("end_time"),
+        }]
+        for vote in proposal["votes"]:
+            vote["date_id"] = proposal["id"]
 
     # Everyone could see everyone before groups existed, so they all start in one group.
     data["groups"] = [{
@@ -73,5 +83,7 @@ def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
     ):
         highest_id = max((record["id"] for record in records), default=0)
         data[counter] = max(data.get(counter, 1), highest_id + 1)
+    data["next_date_id"] = data["next_proposal_id"]
+    data["next_notification_id"] = 1
 
     return data

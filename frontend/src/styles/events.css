@@ -1,0 +1,45 @@
+/* Voting on several dates, and notifications. */
+.proposal-form .participant-field { margin-bottom: 14px; }
+.proposal-form .checkbox-label { margin-top: 14px; }
+.proposal-date-fields { margin-bottom: 12px; }
+.proposal-date-fields.numbered { padding: 10px 10px 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft); }
+.proposal-date-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.proposal-date-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.proposal-date-inputs input { margin-bottom: 8px; }
+.add-date { width: 100%; margin-bottom: 14px; }
+.deadline-field { display: block; margin-bottom: 14px; }
+.deadline-field input { margin-bottom: 6px; }
+.deadline-field small { display: block; color: var(--muted); font-size: 12px; }
+
+.proposal-item .proposal-form { min-width: 0; margin: 0; }
+.proposal-item.opened { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.proposal-head .pending-voters { color: var(--text); }
+.proposal-dates { display: grid; gap: 8px; }
+.proposal-dates:empty { display: none; }
+.proposal-date { display: grid; gap: 8px; }
+.proposal-date.listed { padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.proposal-date.chosen { border-color: #16a34a; }
+.proposal-date-label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; font-size: 14px; }
+.proposal-date-label > span:not(.status-pill) { color: var(--muted); font-size: 13px; font-weight: 800; }
+.proposal-date.listed .vote-yes.active { box-shadow: none; }
+.date-to-create { flex: 1 1 100%; font-size: 13px; font-weight: 800; }
+.date-to-create select { margin: 4px 0 0; }
+
+.notification-bell { position: relative; }
+.notification-bell > button { position: relative; width: 44px; padding: 8px; }
+.notification-count { position: absolute; top: -6px; right: -6px; min-width: 20px; padding: 2px 5px; border-radius: 999px; background: #dc2626; color: #ffffff; font-size: 12px; line-height: 16px; }
+.notification-list { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; display: grid; gap: 8px; width: min(360px, calc(100vw - 24px)); max-height: min(560px, 70vh); overflow: auto; padding: 14px; }
+.notification-push { display: grid; gap: 6px; }
+.notification-push small { color: var(--muted); font-size: 12px; font-weight: 700; }
+.notification-push .error { margin: 0; font-size: 13px; }
+.notification { display: grid; justify-content: stretch; gap: 3px; padding: 10px; border: 1px solid var(--border); background: var(--surface-soft); color: var(--text); text-align: left; }
+.notification:hover { background: var(--surface-muted); }
+.notification.new { border-color: var(--primary); }
+.notification b { overflow-wrap: anywhere; }
+.notification span, .notification small { color: var(--muted); font-size: 13px; }
+.notification small { font-size: 12px; }
+
+@media (max-width: 640px) {
+  /* The bell stands second from the left here, after the 44px theme button and a gap. */
+  .notification-list { right: auto; left: -54px; }
+}

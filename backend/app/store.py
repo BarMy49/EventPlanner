@@ -117,16 +117,63 @@ MIGRATIONS = [
         "ALTER TABLE busy_slots ADD COLUMN repeat_until TEXT",
         "ALTER TABLE busy_slots ADD COLUMN time_zone TEXT",
     ],
+    [
+        # An event can have several proposed dates, and people vote on each of them. Until now an
+        # event had exactly one date, so that date gets the ID of its event. This also keeps the
+        # links to Google Calendar valid, which now belong to a date.
+        """CREATE TABLE proposal_dates (
+            id INTEGER PRIMARY KEY,
+            proposal_id INTEGER NOT NULL REFERENCES proposals (id),
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL
+        )""",
+        "INSERT INTO proposal_dates SELECT id, id, start_time, end_time FROM proposals",
+        "INSERT INTO counters SELECT 'next_date_id', value FROM counters WHERE name = 'next_proposal_id'",
+        """CREATE TABLE date_votes (
+            date_id INTEGER NOT NULL REFERENCES proposal_dates (id),
+            user_id INTEGER NOT NULL,
+            vote TEXT NOT NULL,
+            PRIMARY KEY (date_id, user_id)
+        )""",
+        "INSERT INTO date_votes SELECT proposal_id, user_id, vote FROM proposal_votes ORDER BY rowid",
+        "DROP TABLE proposal_votes",
+        "ALTER TABLE google_event_links RENAME COLUMN proposal_id TO date_id",
+        "ALTER TABLE proposals DROP COLUMN start_time",
+        "ALTER TABLE proposals DROP COLUMN end_time",
+        "ALTER TABLE proposals ADD COLUMN chosen_date_id INTEGER",
+        "ALTER TABLE proposals ADD COLUMN vote_deadline TEXT",
+        """CREATE TABLE notifications (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users (id),
+            proposal_id INTEGER,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            is_read INTEGER NOT NULL,
+            is_pushed INTEGER NOT NULL
+        )""",
+        """CREATE TABLE push_subscriptions (
+            endpoint TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users (id),
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL
+        )""",
+        "CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    ],
 ]
 
-COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id", "next_group_id")
+COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id", "next_group_id", "next_date_id", "next_notification_id")
 SLOT_COLUMNS = ("user_id", "start_time", "end_time", "is_all_day", "repeat", "repeat_until", "time_zone")
 PROPOSAL_COLUMNS = (
-    "creator_user_id", "title", "start_time", "end_time", "is_all_day", "status", "outcome", "created_at", "closed_at",
+    "creator_user_id", "title", "is_all_day", "status", "outcome", "chosen_date_id", "vote_deadline",
+    "created_at", "closed_at",
 )
+DATE_COLUMNS = ("start_time", "end_time")
 CALENDAR_COLUMNS = ("refresh_token", "connected_at", "last_sync_at", "last_error")
 LINK_COLUMNS = ("event_id", "state")
 GROUP_COLUMNS = ("name", "owner_user_id", "invite_code", "created_at")
+NOTIFICATION_COLUMNS = ("proposal_id", "title", "body", "created_at", "is_read", "is_pushed")
+SUBSCRIPTION_COLUMNS = ("p256dh", "auth")
 
 # Table: (key columns, other columns). Tables come after the ones they reference.
 TABLES = {
@@ -136,23 +183,27 @@ TABLES = {
         "env_password_hash", "password_reset_hash", "password_reset_expires_at",
     )),
     "google_calendars": (("user_id",), CALENDAR_COLUMNS),
-    "google_event_links": (("user_id", "proposal_id"), LINK_COLUMNS),
+    "google_event_links": (("user_id", "date_id"), LINK_COLUMNS),
+    "notifications": (("id",), ("user_id", *NOTIFICATION_COLUMNS)),
+    "push_subscriptions": (("endpoint",), ("user_id", *SUBSCRIPTION_COLUMNS)),
     "busy_slots": (("id",), SLOT_COLUMNS),
     "proposals": (("id",), PROPOSAL_COLUMNS),
+    "proposal_dates": (("id",), ("proposal_id", *DATE_COLUMNS)),
     "proposal_participants": (("proposal_id", "user_id"), ("position",)),
-    "proposal_votes": (("proposal_id", "user_id"), ("vote",)),
+    "date_votes": (("date_id", "user_id"), ("vote",)),
     "groups": (("id",), GROUP_COLUMNS),
     "group_members": (("group_id", "user_id"), ("position",)),
+    "settings": (("name",), ("value",)),
 }
 
 # The fields a record can have. Saving any other field is an error, because it would be lost.
 RECORD_FIELDS = {
     "users": {
         "id", "username", "password_hash", "is_admin", "google_calendar_oauth_state", "google_calendar",
-        "env_password_hash", "password_reset",
+        "env_password_hash", "password_reset", "notifications", "push_subscriptions",
     },
     "busy_slots": {"id", *SLOT_COLUMNS},
-    "proposals": {"id", *PROPOSAL_COLUMNS, "participant_user_ids", "votes"},
+    "proposals": {"id", *PROPOSAL_COLUMNS, "dates", "participant_user_ids", "votes"},
     "groups": {"id", *GROUP_COLUMNS, "member_user_ids"},
 }
 
@@ -187,6 +238,12 @@ def init_database() -> None:
         else:
             _warn_about_ignored_data_file(conn)
         conn.execute("COMMIT")
+
+
+def parse_time(value: str) -> datetime:
+    """Times saved by old versions or sent straight to the API can lack a time zone. They count as UTC."""
+    time = datetime.fromisoformat(value)
+    return time if time.tzinfo else time.replace(tzinfo=timezone.utc)
 
 
 def load_data() -> dict[str, Any]:
@@ -250,9 +307,19 @@ def _read(conn: sqlite3.Connection) -> dict[str, Any]:
             **{key: row[key] for key in CALENDAR_COLUMNS},
             "event_links": {},
         }
-    for row in conn.execute("SELECT * FROM google_event_links ORDER BY proposal_id"):
+    for row in conn.execute("SELECT * FROM google_event_links ORDER BY date_id"):
         links = users[row["user_id"]]["google_calendar"]["event_links"]
-        links[str(row["proposal_id"])] = {key: row[key] for key in LINK_COLUMNS}
+        links[str(row["date_id"])] = {key: row[key] for key in LINK_COLUMNS}
+    for row in conn.execute("SELECT * FROM notifications ORDER BY id"):
+        users[row["user_id"]].setdefault("notifications", []).append({
+            **{key: row[key] for key in ("id", *NOTIFICATION_COLUMNS)},
+            "is_read": bool(row["is_read"]),
+            "is_pushed": bool(row["is_pushed"]),
+        })
+    for row in conn.execute("SELECT * FROM push_subscriptions ORDER BY rowid"):
+        users[row["user_id"]].setdefault("push_subscriptions", []).append(
+            {key: row[key] for key in ("endpoint", *SUBSCRIPTION_COLUMNS)},
+        )
 
     slots = [
         {**dict(row), "is_all_day": bool(row["is_all_day"])}
@@ -264,13 +331,20 @@ def _read(conn: sqlite3.Connection) -> dict[str, Any]:
         proposals[row["id"]] = {
             **dict(row),
             "is_all_day": bool(row["is_all_day"]),
+            "dates": [],
             "participant_user_ids": [],
             "votes": [],
         }
     for row in conn.execute("SELECT * FROM proposal_participants ORDER BY proposal_id, position"):
         proposals[row["proposal_id"]]["participant_user_ids"].append(row["user_id"])
-    for row in conn.execute("SELECT * FROM proposal_votes ORDER BY rowid"):
-        proposals[row["proposal_id"]]["votes"].append({"user_id": row["user_id"], "vote": row["vote"]})
+    date_owners = {}
+    for row in conn.execute("SELECT * FROM proposal_dates ORDER BY id"):
+        date_owners[row["id"]] = proposals[row["proposal_id"]]
+        proposals[row["proposal_id"]]["dates"].append({key: row[key] for key in ("id", *DATE_COLUMNS)})
+    for proposal in proposals.values():
+        proposal["dates"].sort(key=lambda date: parse_time(date["start_time"]))
+    for row in conn.execute("SELECT * FROM date_votes ORDER BY rowid"):
+        date_owners[row["date_id"]]["votes"].append({key: row[key] for key in ("user_id", "date_id", "vote")})
 
     groups = {row["id"]: {**dict(row), "member_user_ids": []} for row in conn.execute("SELECT * FROM groups ORDER BY id")}
     for row in conn.execute("SELECT * FROM group_members ORDER BY group_id, position"):
@@ -280,6 +354,7 @@ def _read(conn: sqlite3.Connection) -> dict[str, Any]:
     data["busy_slots"] = slots
     data["proposals"] = list(proposals.values())
     data["groups"] = list(groups.values())
+    data["settings"] = {row["name"]: row["value"] for row in conn.execute("SELECT * FROM settings")}
     return data
 
 
@@ -309,20 +384,28 @@ def _to_rows(data: dict[str, Any]) -> Rows:
         calendar = user.get("google_calendar")
         if calendar is not None:
             add("google_calendars", (user["id"],), _values(calendar, CALENDAR_COLUMNS))
-            for proposal_id, link in calendar.get("event_links", {}).items():
-                add("google_event_links", (user["id"], int(proposal_id)), _values(link, LINK_COLUMNS))
+            for date_id, link in calendar.get("event_links", {}).items():
+                add("google_event_links", (user["id"], int(date_id)), _values(link, LINK_COLUMNS))
+        for notification in user.get("notifications", []):
+            add("notifications", (notification["id"],), (user["id"], *_values(notification, NOTIFICATION_COLUMNS)))
+        for subscription in user.get("push_subscriptions", []):
+            add("push_subscriptions", (subscription["endpoint"],), (user["id"], *_values(subscription, SUBSCRIPTION_COLUMNS)))
     for slot in data["busy_slots"]:
         add("busy_slots", (slot["id"],), _values(slot, SLOT_COLUMNS))
     for proposal in data["proposals"]:
         add("proposals", (proposal["id"],), _values(proposal, PROPOSAL_COLUMNS))
+        for date in proposal["dates"]:
+            add("proposal_dates", (date["id"],), (proposal["id"], *_values(date, DATE_COLUMNS)))
         for position, user_id in enumerate(proposal["participant_user_ids"]):
             add("proposal_participants", (proposal["id"], user_id), (position,))
         for vote in proposal["votes"]:
-            add("proposal_votes", (proposal["id"], vote["user_id"]), (vote["vote"],))
+            add("date_votes", (vote["date_id"], vote["user_id"]), (vote["vote"],))
     for group in data["groups"]:
         add("groups", (group["id"],), _values(group, GROUP_COLUMNS))
         for position, user_id in enumerate(group["member_user_ids"]):
             add("group_members", (group["id"], user_id), (position,))
+    for name, value in data["settings"].items():
+        add("settings", (name,), (value,))
     return rows
 
 

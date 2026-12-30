@@ -69,6 +69,7 @@ test('busy hours repeat, and events are planned around them', async ({ page }) =
   await expect(suggestions.nth(0)).toContainText(`${shown(8)}, 08:00 - 11:00`);
   await expect(suggestions.nth(0)).toContainText('wolne do 17:00');
   await suggestions.nth(1).click();
+  await form.getByRole('button', { name: 'Usuń termin 1' }).click();
   await expect(form.getByText('W tym terminie wszyscy są wolni.')).toBeVisible();
   await form.getByRole('button', { name: 'Dodaj wydarzenie' }).click();
   await expect(page.locator('.proposal-item', { hasText: 'Planszówki' })).toContainText(`${shown(8)}, 19:00 - 22:00`);

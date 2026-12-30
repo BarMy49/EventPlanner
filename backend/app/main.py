@@ -1,4 +1,4 @@
-import os
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 from urllib.parse import urlencode
@@ -24,14 +24,14 @@ from .schemas import (
     SuggestionQuery,
     SuggestionsOut,
     ProposalClose,
-    ProposalCreate,
+    ProposalInput,
     ProposalVoteCreate,
     ProposalOut,
     GoogleCalendarConnectOut,
     GoogleCalendarStatus,
 )
 from .auth import hash_password, verify_password, create_access_token, get_current_user, set_password
-from .store import init_database, load_data, transaction, find_user_by_username
+from .store import init_database, load_data, parse_time, transaction, find_user_by_username
 from .availability import find_conflicts, free_days, free_hours, occurrences
 from .config import cors_origins, event_time_zone
 from .group_routes import router as group_router
@@ -40,10 +40,14 @@ from .password_routes import router as password_router
 from .helpers import (
     ensure_admin_user, user_public, is_admin, require_admin,
     ensure_unique_username, find_user_by_id, admin_count,
-    slot_fields, slot_public, parse_time, resolve_target_user_id, proposal_visible_to_user, proposal_public,
+    slot_fields, slot_public, resolve_target_user_id, proposal_visible_to_user, proposal_public,
     resolve_participant_user_ids, now_iso, find_proposal, close_proposal_if_all_voted,
-    close_proposal_record, proposal_outcome, require_proposal_closer, require_proposal_manager
+    close_proposal_record, proposal_outcome, require_proposal_manager,
+    require_proposal_date, require_time_to_vote, chosen_date, drop_stale_votes,
+    set_proposal_dates, voting_has_ended,
 )
+from . import notifications, push
+from .background import BackgroundJob, close_ended_votes
 from .calendar_sync import calendar_lock, remove_proposal_events, sync_proposal, user_calendar
 from .google_calendar import (
     CalendarConfigurationError,
@@ -67,12 +71,26 @@ app.add_middleware(
 )
 app.include_router(password_router)
 app.include_router(group_router)
+app.include_router(notifications.router)
+app.include_router(push.router)
+
+
+def end_votes_after_deadline() -> None:
+    close_ended_votes(google_calendar)
 
 
 @app.on_event("startup")
 def startup() -> None:
     init_database()
     ensure_admin_user()
+    push.ensure_push_key()
+    app.state.background_job = BackgroundJob(end_votes_after_deadline, push.send_pending_pushes)
+    app.state.background_job.start()
+
+
+@app.on_event("shutdown")
+def shutdown() -> None:
+    app.state.background_job.stop()
 
 
 @app.get("/")
@@ -303,22 +321,20 @@ def delete_user_by_admin(user_id: int, current_user: dict = Depends(get_current_
                 for proposal in store["proposals"]
                 if proposal["creator_user_id"] != user_id
             ]
+            notifications.drop_notifications_of_deleted_proposals(store)
+            closed = []
             for proposal in store["proposals"]:
-                proposal["participant_user_ids"] = [
-                    participant_id
-                    for participant_id in proposal.get("participant_user_ids", [])
-                    if participant_id != user_id
-                ]
-                participant_ids = set(proposal["participant_user_ids"])
-                proposal["votes"] = [
-                    vote
-                    for vote in proposal.get("votes", [])
-                    if vote.get("user_id") in participant_ids
-                ]
-                if not participant_ids and proposal.get("status") != "closed":
-                    close_proposal_record(proposal)
+                if user_id not in proposal["participant_user_ids"]:
+                    continue
+                proposal["participant_user_ids"].remove(user_id)
+                drop_stale_votes(proposal)
+                if close_proposal_if_all_voted(proposal):
+                    notifications.notify_about_result(store, proposal, closed_by=current_user["id"])
+                    closed.append(proposal)
         google_calendar.disconnect_user(user, proposals_before)
 
+    for proposal in closed:
+        sync_proposal(google_calendar, proposal["id"])
     return {"deleted": True}
 
 
@@ -447,44 +463,90 @@ def suggest_dates(data: SuggestionQuery, current_user: dict = Depends(get_curren
 def list_proposals(current_user: dict = Depends(get_current_user)):
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
-    proposals = sorted(
-        [proposal for proposal in store["proposals"] if proposal_visible_to_user(proposal, current_user)],
-        key=lambda proposal: (
-            proposal.get("status") == "closed",
-            proposal["start_time"],
-            proposal["id"],
-        ),
-    )
-    return [proposal_public(proposal, users_by_id, current_user) for proposal in proposals]
+    proposals = [
+        proposal_public(proposal, users_by_id, current_user)
+        for proposal in store["proposals"]
+        if proposal_visible_to_user(proposal, current_user)
+    ]
+    return sorted(proposals, key=lambda proposal: (proposal.status == "closed", proposal.start_time, proposal.id))
 
 
-@app.post("/proposals", response_model=ProposalOut)
-def create_proposal(data: ProposalCreate, current_user: dict = Depends(get_current_user)):
+def apply_proposal_input(store: dict, proposal: dict, data: ProposalInput) -> list[dict]:
+    """Sets everything that the form of an event covers, except its participants. Returns the removed dates."""
     title = data.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Event title is required")
-    if data.end_time <= data.start_time:
+    if any(date.end_time <= date.start_time for date in data.dates):
         raise HTTPException(status_code=400, detail="end_time must be after start_time")
 
+    proposal["title"] = title
+    proposal["is_all_day"] = data.is_all_day
+    proposal["vote_deadline"] = data.vote_deadline.isoformat() if data.vote_deadline else None
+    removed_dates = set_proposal_dates(store, proposal, [(date.start_time, date.end_time) for date in data.dates])
+    require_time_to_vote(proposal)
+    return removed_dates
+
+
+@app.post("/proposals", response_model=ProposalOut)
+def create_proposal(data: ProposalInput, current_user: dict = Depends(get_current_user)):
     with transaction() as store:
-        participant_user_ids = resolve_participant_user_ids(store, data.participant_user_ids, current_user)
         proposal = {
             "id": store["next_proposal_id"],
             "creator_user_id": current_user["id"],
-            "title": title,
-            "start_time": data.start_time.isoformat(),
-            "end_time": data.end_time.isoformat(),
-            "is_all_day": getattr(data, "is_all_day", True),
-            "participant_user_ids": participant_user_ids,
-            "status": "open",
-            "created_at": now_iso(),
-            "outcome": None,
-            "closed_at": None,
+            "dates": [],
+            "participant_user_ids": resolve_participant_user_ids(store, data.participant_user_ids, current_user),
             "votes": [],
+            "status": "open",
+            "outcome": None,
+            "chosen_date_id": None,
+            "created_at": now_iso(),
+            "closed_at": None,
         }
+        apply_proposal_input(store, proposal, data)
         store["next_proposal_id"] += 1
         store["proposals"].append(proposal)
+        notifications.notify_about_vote(store, proposal, set(proposal["participant_user_ids"]), current_user)
     sync_proposal(google_calendar, proposal["id"])
+
+    users_by_id = {u["id"]: u for u in store["users"]}
+    return proposal_public(proposal, users_by_id, current_user)
+
+
+@app.put("/proposals/{proposal_id}", response_model=ProposalOut)
+def update_proposal(proposal_id: int, data: ProposalInput, current_user: dict = Depends(get_current_user)):
+    """
+    Zmienia wydarzenie, dopóki trwa głosowanie. Głosy na terminy, które się nie zmieniły, zostają.
+    """
+    with transaction() as store:
+        proposal = find_proposal(store, proposal_id)
+        require_proposal_manager(proposal, current_user)
+        if proposal["status"] == "closed":
+            raise HTTPException(status_code=409, detail="Closed event proposals cannot be edited")
+        before = deepcopy(proposal)
+        date_ids_before = {date["id"] for date in before["dates"]}
+
+        # People who are already in the event stay even if they could not be invited now.
+        requested_ids = list(dict.fromkeys(data.participant_user_ids))
+        added_ids = [user_id for user_id in requested_ids if user_id not in before["participant_user_ids"]]
+        if added_ids or not requested_ids:
+            resolve_participant_user_ids(store, added_ids, current_user, proposal["creator_user_id"])
+        proposal["participant_user_ids"] = requested_ids
+
+        removed_dates = apply_proposal_input(store, proposal, data)
+        drop_stale_votes(proposal)
+
+        # Removing someone or a date can leave an event in which everyone has voted.
+        if close_proposal_if_all_voted(proposal):
+            notifications.notify_about_result(store, proposal, closed_by=current_user["id"])
+        else:
+            invited = set(added_ids) - {current_user["id"]}
+            notifications.notify_about_vote(store, proposal, invited, current_user)
+            if any(date["id"] not in date_ids_before for date in proposal["dates"]):
+                others = set(requested_ids) - set(added_ids) - {current_user["id"]}
+                notifications.notify_about_new_dates(store, proposal, others)
+    if removed_dates:
+        remove_proposal_events(google_calendar, {**before, "dates": removed_dates})
+    sync_proposal(google_calendar, proposal_id)
 
     users_by_id = {u["id"]: u for u in store["users"]}
     return proposal_public(proposal, users_by_id, current_user)
@@ -505,14 +567,26 @@ def vote_proposal(
             raise HTTPException(status_code=403, detail="Event creators cannot vote on their own proposals")
         if current_user["id"] not in proposal.get("participant_user_ids", []):
             raise HTTPException(status_code=403, detail="Only event participants can vote")
+        if voting_has_ended(proposal):
+            raise HTTPException(status_code=400, detail="The voting deadline has passed")
 
-        vote = next((item for item in proposal["votes"] if item["user_id"] == current_user["id"]), None)
+        if data.date_id is None and len(proposal["dates"]) > 1:
+            raise HTTPException(status_code=400, detail="Choose the date to vote on")
+        date_id = proposal["dates"][0]["id"] if data.date_id is None else data.date_id
+        require_proposal_date(proposal, date_id)
+
+        vote = next(
+            (item for item in proposal["votes"] if item["user_id"] == current_user["id"] and item["date_id"] == date_id),
+            None,
+        )
         if vote:
             vote["vote"] = data.vote
         else:
-            proposal["votes"].append({"user_id": current_user["id"], "vote": data.vote})
-        close_proposal_if_all_voted(proposal)
-    if proposal.get("status") == "closed":
+            proposal["votes"].append({"user_id": current_user["id"], "date_id": date_id, "vote": data.vote})
+        closed_now = close_proposal_if_all_voted(proposal)
+        if closed_now:
+            notifications.notify_about_result(store, proposal, closed_by=current_user["id"])
+    if closed_now:
         sync_proposal(google_calendar, proposal_id)
 
     users_by_id = {u["id"]: u for u in store["users"]}
@@ -526,20 +600,26 @@ def close_proposal(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Kończy głosowanie. Administrator może wybrać zakończenie (created albo cancelled);
-    bez wyboru decyduje większość oddanych głosów.
+    Kończy głosowanie. Autor albo administrator może wybrać zakończenie (created albo cancelled)
+    i termin utworzonego wydarzenia. O tym, czego nie wybierze, decydują oddane głosy.
     """
     with transaction() as store:
         proposal = find_proposal(store, proposal_id)
-        require_proposal_closer(current_user)
+        require_proposal_manager(proposal, current_user)
         outcome = data.outcome if data else None
-
-        if outcome and proposal.get("status") == "closed" and proposal_outcome(proposal) != outcome:
-            raise HTTPException(status_code=409, detail="Event proposal has already ended differently")
+        date_id = data.date_id if data and outcome == "created" else None
+        if date_id is not None:
+            require_proposal_date(proposal, date_id)
 
         was_open = proposal.get("status") != "closed"
         if was_open:
-            close_proposal_record(proposal, outcome)
+            close_proposal_record(proposal, outcome, date_id)
+            notifications.notify_about_result(store, proposal, closed_by=current_user["id"])
+        else:
+            chosen = chosen_date(proposal)
+            other_date = date_id is not None and chosen and chosen["id"] != date_id
+            if other_date or (outcome and proposal_outcome(proposal) != outcome):
+                raise HTTPException(status_code=409, detail="Event proposal has already ended differently")
     if was_open:
         sync_proposal(google_calendar, proposal_id)
 
@@ -553,6 +633,7 @@ def delete_proposal(proposal_id: int, current_user: dict = Depends(get_current_u
         proposal = find_proposal(store, proposal_id)
         require_proposal_manager(proposal, current_user)
         store["proposals"] = [item for item in store["proposals"] if item["id"] != proposal_id]
+        notifications.drop_notifications_of_deleted_proposals(store)
     remove_proposal_events(google_calendar, proposal)
     return {"deleted": True}
 

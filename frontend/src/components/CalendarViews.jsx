@@ -7,7 +7,6 @@ import {
   addDays,
   formatDate,
   formatProposalParticipants,
-  formatSlotDateRange,
   formatProposalDateRange,
   getCalendarItemsForDate,
   getMonthActualDays,
@@ -60,8 +59,8 @@ export function MonthCalendar({ visibleDate, slots, proposals }) {
                   {dayProposals.map((proposal) => (
                     <span
                       className={`calendar-proposal ${proposal.calendarStatus}`}
-                      key={proposal.id}
-                      title={`${proposal.title}: ${formatSlotDateRange(proposal)}`}
+                      key={proposal.calendarKey}
+                      title={`${proposal.title}: ${formatProposalDateRange(proposal)}`}
                     >
                       {proposal.title}
                     </span>

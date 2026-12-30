@@ -14,23 +14,28 @@ import { useAppData } from './hooks/useAppData.js';
 import { useBusyOccurrences } from './hooks/useBusyOccurrences.js';
 import { useGoogleCalendar } from './hooks/useGoogleCalendar.js';
 import { useInvite } from './hooks/useInvite.js';
+import { useNotifications } from './hooks/useNotifications.js';
+import { useOpenedEvent } from './hooks/useOpenedEvent.js';
 import { useTheme } from './hooks/useTheme.js';
 import { MONTH_FORMATTER, YEAR_FORMATTER, addMonths, addYears, startOfDay } from './utils/calendar.js';
+import { turnOffPush } from './utils/push.js';
 
 function App() {
   const { theme, toggleTheme } = useTheme();
   const {
     token, message, currentUser, users, groups, busy, proposals, calendarConnection,
-    setMessage, setCalendarConnection, api, save, submitAuth, startSession, changePassword, logout,
+    setMessage, setCalendarConnection, api, save, reload, submitAuth, startSession, changePassword, logout,
   } = useAppData();
   const { calendarBusy, connectCalendar, syncCalendar, disconnectCalendar } = useGoogleCalendar({ api, setMessage, setCalendarConnection });
   const { invite, clearInvite } = useInvite();
   const [resetCode, clearResetCode] = useAddressCode('reset');
+  const [openedEvent, setOpenedEvent] = useOpenedEvent();
   const [visibleDate, setVisibleDate] = useState(startOfDay(new Date()));
   const [calendarView, setCalendarView] = useState('month');
-  const [leftPanel, setLeftPanel] = useState('slots');
-  const [mobilePanel, setMobilePanel] = useState('slots');
+  const [leftPanel, setLeftPanel] = useState(openedEvent ? 'proposals' : 'slots');
+  const [mobilePanel, setMobilePanel] = useState(openedEvent ? 'proposals' : 'slots');
   const busyOccurrences = useBusyOccurrences({ api, currentUser, busy, visibleDate, calendarView, setMessage });
+  const { notifications, isPushOn, markRead, togglePush } = useNotifications({ token, onNews: reload, onOpen: openEvent });
 
   function navigateCalendar(direction) {
     setVisibleDate((date) => (
@@ -43,9 +48,24 @@ function App() {
     setCalendarView('month');
   }
 
+  function openPanel(id) {
+    setLeftPanel(id);
+    setMobilePanel(id);
+  }
+
   function openGroups() {
-    setLeftPanel('groups');
-    setMobilePanel('groups');
+    openPanel('groups');
+  }
+
+  function openEvent(id) {
+    setOpenedEvent({ id });
+    openPanel('proposals');
+  }
+
+  // The next person to use this browser must not get the notifications of this one.
+  function logOutHere() {
+    turnOffPush().catch(() => {});
+    logout();
   }
 
   function joinGroup() {
@@ -70,11 +90,12 @@ function App() {
       theme={theme}
       calendarConnection={calendarConnection}
       calendarBusy={calendarBusy}
+      notificationProps={{ notifications, isPushOn, onRead: markRead, onTogglePush: togglePush, onOpenEvent: openEvent }}
       onConnectCalendar={connectCalendar}
       onSyncCalendar={syncCalendar}
       onDisconnectCalendar={disconnectCalendar}
       onToggleTheme={toggleTheme}
-      onLogout={logout}
+      onLogout={logOutHere}
     />
 
     {message && <p className="error">{message}</p>}
@@ -92,7 +113,7 @@ function App() {
       <div className={currentUser?.is_admin ? 'side-column admin-side-column' : 'side-column'}>
         <PanelTabs className="side-tabs" label="Lewy panel" tabs={SIDE_TABS} active={leftPanel} onChange={setLeftPanel} />
         <BusyPanel className={panelClass('slots')} busy={busy} {...panelProps} />
-        <ProposalsPanel className={panelClass('proposals')} proposals={proposals} busy={busy} {...panelProps} />
+        <ProposalsPanel className={panelClass('proposals')} proposals={proposals} openedEvent={openedEvent} busy={busy} {...panelProps} />
         {currentUser && <GroupsPanel className={panelClass('groups')} groups={groups} {...panelProps} />}
         <UsersPanel className={panelClass('users')} groups={groups} onChangePassword={changePassword} {...panelProps} />
       </div>

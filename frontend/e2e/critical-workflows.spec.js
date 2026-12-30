@@ -32,7 +32,7 @@ test('admin can end an event as created or cancelled', async ({ page }) => {
   for (const [title, action, label] of [['Ognisko', 'Utwórz', 'Utworzone'], ['Kajaki', 'Odwołaj', 'Odwołane']]) {
     const proposalForm = page.locator('.proposal-form');
     await proposalForm.getByLabel('Nazwa').fill(title);
-    await proposalForm.getByLabel('ania').check();
+    await proposalForm.getByRole('checkbox', { name: 'ania' }).check();
     await proposalForm.getByRole('button', { name: 'Dodaj wydarzenie' }).click();
     const event = page.locator('.proposal-item', { hasText: title });
     await expect(event.locator('.status-pill')).toHaveText('Głosowanie');

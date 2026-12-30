@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 from cryptography.fernet import Fernet, InvalidToken
 
 from .config import GoogleCalendarConfig, google_calendar_config
-from .helpers import proposal_outcome
+from .helpers import chosen_date
+from .store import parse_time
 
 
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
@@ -155,28 +156,28 @@ class GoogleCalendarService:
         except Exception as exc:
             raise CalendarConfigurationError("EVENT_TIME_ZONE is not a valid IANA time zone") from exc
 
-    def _proposal_dates(self, proposal: dict) -> tuple[datetime, datetime]:
+    def _local_times(self, date: dict) -> tuple[datetime, datetime]:
         timezone_value = self._timezone()
-        start = datetime.fromisoformat(proposal["start_time"]).astimezone(timezone_value)
-        end = datetime.fromisoformat(proposal["end_time"]).astimezone(timezone_value)
-        return start, end
+        return (
+            parse_time(date["start_time"]).astimezone(timezone_value),
+            parse_time(date["end_time"]).astimezone(timezone_value),
+        )
 
-    def _proposal_state(self, proposal: dict) -> str | None:
+    def _date_state(self, proposal: dict, date: dict) -> str | None:
         if proposal.get("status") == "open":
             return "pending"
-        if proposal_outcome(proposal) == "created":
-            return "confirmed"
-        return None
+        chosen = chosen_date(proposal)
+        return "confirmed" if chosen and chosen["id"] == date["id"] else None
 
     def _is_eligible(self, proposal: dict, user: dict) -> bool:
         return user["id"] == proposal.get("creator_user_id") or user["id"] in proposal.get("participant_user_ids", [])
 
-    def _is_current_or_future(self, proposal: dict) -> bool:
-        _, end = self._proposal_dates(proposal)
+    def _is_current_or_future(self, date: dict) -> bool:
+        _, end = self._local_times(date)
         return end.date() > datetime.now(self._timezone()).date()
 
-    def _event_body(self, proposal: dict, state: str) -> dict:
-        start, end = self._proposal_dates(proposal)
+    def _event_body(self, proposal: dict, date: dict, state: str) -> dict:
+        start, end = self._local_times(date)
         config = self.config()
         is_all_day = proposal.get("is_all_day", True)
         
@@ -215,11 +216,12 @@ class GoogleCalendarService:
         try:
             api.events().delete(calendarId="primary", eventId=event_id, sendUpdates="none").execute()
         except Exception as exc:
-            if "404" not in str(exc):
+            # 404 and 410 mean that the person already deleted the event.
+            if getattr(exc, "status_code", None) not in (404, 410):
                 raise CalendarIntegrationError("Google Calendar event could not be removed") from exc
 
-    def _upsert_event(self, api, link: dict | None, proposal: dict, state: str) -> dict:
-        body = self._event_body(proposal, state)
+    def _upsert_event(self, api, link: dict | None, proposal: dict, date: dict, state: str) -> dict:
+        body = self._event_body(proposal, date, state)
         event_id = link.get("event_id") if link else None
         if event_id:
             try:
@@ -246,22 +248,24 @@ class GoogleCalendarService:
         calendar.setdefault("last_error", None)
         return calendar
 
+    def _dates_by_id(self, proposals: list[dict]) -> dict[str, dict]:
+        return {str(date["id"]): date for proposal in proposals for date in proposal["dates"]}
+
     def _sync_proposal(self, user: dict, proposal: dict, api) -> None:
-        calendar = self._calendar_record(user)
-        links = calendar["event_links"]
-        link_key = str(proposal["id"])
-        link = links.get(link_key)
-        target_state = self._proposal_state(proposal)
+        links = self._calendar_record(user)["event_links"]
+        for date in proposal["dates"]:
+            link_key = str(date["id"])
+            link = links.get(link_key)
+            state = self._date_state(proposal, date) if self._is_eligible(proposal, user) else None
 
-        if not self._is_eligible(proposal, user) or not self._is_current_or_future(proposal) or not target_state:
-            if link and target_state is None:
-                self._delete_event(api, link["event_id"])
+            if not state:
+                if link:
+                    self._delete_event(api, link["event_id"])
+                    links.pop(link_key)
+            elif not self._is_current_or_future(date):
                 links.pop(link_key, None)
-            elif link and not self._is_current_or_future(proposal):
-                links.pop(link_key, None)
-            return
-
-        links[link_key] = self._upsert_event(api, link, proposal, target_state)
+            else:
+                links[link_key] = self._upsert_event(api, link, proposal, date, state)
 
     def sync_user(self, user: dict, proposals: list[dict]) -> None:
         calendar = self._calendar_record(user)
@@ -270,15 +274,13 @@ class GoogleCalendarService:
 
         try:
             api = self._calendar_api(user)
-            proposals_by_id = {str(proposal["id"]): proposal for proposal in proposals}
-            for proposal_id, link in list(calendar["event_links"].items()):
-                proposal = proposals_by_id.get(str(proposal_id))
-                if not proposal:
+            dates = self._dates_by_id(proposals)
+            for date_id, link in list(calendar["event_links"].items()):
+                if date_id not in dates:
                     self._delete_event(api, link["event_id"])
-                    calendar["event_links"].pop(str(proposal_id), None)
+                    calendar["event_links"].pop(date_id)
             for proposal in proposals:
-                if self._is_eligible(proposal, user):
-                    self._sync_proposal(user, proposal, api)
+                self._sync_proposal(user, proposal, api)
             calendar["last_sync_at"] = now_iso()
             calendar["last_error"] = None
         except (CalendarIntegrationError, CalendarConfigurationError) as exc:
@@ -287,7 +289,11 @@ class GoogleCalendarService:
     def sync_connected_users_for_proposal(self, store: dict, proposal: dict) -> None:
         for user in store["users"]:
             calendar = user.get("google_calendar")
-            if not self._is_eligible(proposal, user) or not isinstance(calendar, dict) or not calendar.get("refresh_token"):
+            if not isinstance(calendar, dict) or not calendar.get("refresh_token"):
+                continue
+            # Someone removed from the event still needs a sync to remove it from their calendar.
+            has_link = any(str(date["id"]) in calendar.get("event_links", {}) for date in proposal["dates"])
+            if not self._is_eligible(proposal, user) and not has_link:
                 continue
             try:
                 api = self._calendar_api(user)
@@ -298,17 +304,20 @@ class GoogleCalendarService:
                 calendar["last_error"] = str(exc)
 
     def delete_proposal_events(self, store: dict, proposal: dict) -> None:
-        link_key = str(proposal["id"])
+        link_keys = [str(date["id"]) for date in proposal["dates"]]
         for user in store["users"]:
             calendar = user.get("google_calendar")
-            if not isinstance(calendar, dict):
+            if not isinstance(calendar, dict) or not calendar.get("refresh_token"):
                 continue
-            link = calendar.get("event_links", {}).get(link_key)
-            if not link or not calendar.get("refresh_token"):
+            links = calendar.get("event_links", {})
+            if not any(key in links for key in link_keys):
                 continue
             try:
-                self._delete_event(self._calendar_api(user), link["event_id"])
-                calendar["event_links"].pop(link_key, None)
+                api = self._calendar_api(user)
+                for key in link_keys:
+                    if key in links:
+                        self._delete_event(api, links[key]["event_id"])
+                        links.pop(key)
                 calendar["last_error"] = None
             except (CalendarIntegrationError, CalendarConfigurationError) as exc:
                 calendar["last_error"] = str(exc)
@@ -321,10 +330,9 @@ class GoogleCalendarService:
 
         try:
             api = self._calendar_api(user)
-            proposals_by_id = {str(proposal["id"]): proposal for proposal in proposals}
-            for proposal_id, link in calendar.get("event_links", {}).items():
-                proposal = proposals_by_id.get(str(proposal_id))
-                if not proposal or self._is_current_or_future(proposal):
+            dates = self._dates_by_id(proposals)
+            for date_id, link in calendar.get("event_links", {}).items():
+                if date_id not in dates or self._is_current_or_future(dates[date_id]):
                     self._delete_event(api, link["event_id"])
         except (CalendarIntegrationError, CalendarConfigurationError):
             pass

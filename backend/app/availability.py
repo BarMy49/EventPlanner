@@ -11,7 +11,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from itertools import count
 from zoneinfo import ZoneInfo
 
-from .helpers import parse_time, proposal_outcome
+from .helpers import chosen_date, vote_for
+from .store import parse_time
 
 ROUND_TO_SECONDS = 15 * 60
 
@@ -69,12 +70,13 @@ def busy_records(store: dict, user_ids: set[int]) -> Iterator[tuple[int, dict]]:
         if slot["user_id"] in user_ids:
             yield slot["user_id"], slot
     for proposal in store["proposals"]:
-        if proposal_outcome(proposal) != "created":
+        chosen = chosen_date(proposal)
+        if chosen is None:
             continue
-        declined = {vote["user_id"] for vote in proposal["votes"] if vote["vote"] == "no"}
-        attending = {proposal["creator_user_id"], *proposal["participant_user_ids"]} - declined
-        for user_id in attending & user_ids:
-            yield user_id, proposal
+        event = {**proposal, "start_time": chosen["start_time"], "end_time": chosen["end_time"]}
+        for user_id in {proposal["creator_user_id"], *proposal["participant_user_ids"]} & user_ids:
+            if vote_for(proposal, user_id, chosen["id"]) != "no":
+                yield user_id, event
 
 
 def find_conflicts(store: dict, user_ids: Iterable[int], start: datetime, end: datetime) -> list[tuple[int, dict, Period]]:

@@ -45,6 +45,10 @@ export function useAppData() {
     }
   }
 
+  function reload() {
+    loadData().catch(showError);
+  }
+
   // A login ends after a week, when the password changes, and when the account is deleted.
   function showError(err) {
     if (err.status === 401) logout();
@@ -107,5 +111,5 @@ export function useAppData() {
     loadData(token).catch(showError);
   }, [token]);
 
-  return { ...data, token, message, setMessage, setCalendarConnection, api, save, submitAuth, startSession, changePassword, logout };
+  return { ...data, token, message, setMessage, setCalendarConnection, api, save, reload, submitAuth, startSession, changePassword, logout };
 }

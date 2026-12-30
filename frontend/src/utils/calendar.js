@@ -101,17 +101,20 @@ export function proposalStatusLabel(proposal) {
   return 'Głosowanie';
 }
 
+// Each result is an event with one of its dates: every proposed one while people vote, then the chosen one.
 export function getProposalsForDate(proposals, date) {
   const dayStart = startOfDay(date);
   const dayEnd = addDays(dayStart, 1);
 
   return proposals
     .map((proposal) => ({ ...proposal, calendarStatus: proposalCalendarStatus(proposal) }))
-    .filter((proposal) => (
-      proposal.calendarStatus
-      && new Date(proposal.start_time) < dayEnd
-      && new Date(proposal.end_time) > dayStart
+    .filter((proposal) => proposal.calendarStatus)
+    .flatMap((proposal) => (
+      proposal.dates
+        .filter((option) => proposal.status === 'open' || option.id === proposal.chosen_date_id)
+        .map((option) => ({ ...proposal, start_time: option.start_time, end_time: option.end_time, calendarKey: `proposal-${proposal.id}-${option.id}` }))
     ))
+    .filter((proposal) => new Date(proposal.start_time) < dayEnd && new Date(proposal.end_time) > dayStart)
     .sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
 }
 
@@ -125,7 +128,7 @@ export function getCalendarItemsForDate(slots, proposals, date) {
     slot,
   }));
   const proposalItems = getProposalsForDate(proposals, date).map((proposal) => ({
-    id: `proposal-${proposal.id}`,
+    id: proposal.calendarKey,
     type: 'proposal',
     status: proposal.calendarStatus,
     start_time: proposal.start_time,
@@ -188,25 +191,6 @@ export function buildDateRange({ start, end, isAllDay, startTime, endTime }) {
     throw new Error('Koniec musi być późniejszy niż początek.');
   }
   return { start_time: startDate.toISOString(), end_time: endDate.toISOString() };
-}
-
-export function buildProposalPayload(titleValue, startValue, endValue, participantIds, isAllDay = true, startTimeValue = '12:00', endTimeValue = '13:00') {
-  const title = titleValue.trim();
-  if (!title) {
-    throw new Error('Podaj nazwę wydarzenia.');
-  }
-
-  const participantUserIds = [...new Set(participantIds.map(Number).filter(Boolean))];
-  if (participantUserIds.length === 0) {
-    throw new Error('Wybierz co najmniej jednego uczestnika wydarzenia.');
-  }
-
-  return {
-    title,
-    ...buildDateRange({ start: startValue, end: endValue, isAllDay, startTime: startTimeValue, endTime: endTimeValue }),
-    is_all_day: isAllDay,
-    participant_user_ids: participantUserIds,
-  };
 }
 
 export function formatProposalParticipants(proposal) {

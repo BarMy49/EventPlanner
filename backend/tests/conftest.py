@@ -1,10 +1,14 @@
-import os
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from passlib.context import CryptContext
 
-from app import store
+from app import auth as app_auth, store
 from app.main import app
+
+# Real password hashing is slow on purpose. This makes the tests three times as fast.
+app_auth.pwd_context = CryptContext(schemes=["bcrypt"], bcrypt__rounds=4)
 
 
 @pytest.fixture()
@@ -55,3 +59,52 @@ def join_shared_group(user_id):
             data["next_group_id"] += 1
             data["groups"].append(group)
         group["member_user_ids"].append(user_id)
+
+
+def day(number, hour=0):
+    return f"2099-06-{number:02}T{hour:02}:00:00+00:00"
+
+
+def dates(*numbers):
+    return [{"start_time": day(number), "end_time": day(number + 1)} for number in numbers]
+
+
+@pytest.fixture()
+def people(client):
+    """Anna creates the events. Bob and Carl vote."""
+    return {name: {"id": register(client, name)["id"], "headers": auth(client, name, "password1")} for name in ("anna", "bob", "carl")}
+
+
+@pytest.fixture()
+def event(people):
+    return {"title": "Ognisko", "dates": dates(10, 17), "participant_user_ids": [people["bob"]["id"], people["carl"]["id"]]}
+
+
+def send(client, method, path, person, json=None):
+    return client.request(method, path, json=json, headers=person["headers"])
+
+
+def create(client, person, event):
+    response = send(client, "POST", "/proposals", person, event)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def vote(client, person, proposal, *votes):
+    for date, value in zip(proposal["dates"], votes):
+        response = send(client, "POST", f"/proposals/{proposal['id']}/vote", person, {"date_id": date["id"], "vote": value})
+        assert response.status_code == 200, response.text
+    return response.json()
+
+
+def move_time(proposal_id, **values):
+    """Changes stored times, because the API does not accept events in the past."""
+    with store.transaction() as data:
+        proposal = next(item for item in data["proposals"] if item["id"] == proposal_id)
+        for date in proposal["dates"]:
+            date.update({key: value for key, value in values.items() if key in date})
+        proposal.update({key: value for key, value in values.items() if key in proposal})
+
+
+def hours_from_now(hours):
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()

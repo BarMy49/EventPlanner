@@ -35,19 +35,19 @@ def test_proposals_close_when_every_participant_votes(client, admin_headers):
     anna = register(client, "anna")
     bob = register(client, "bob")
     proposal = client.post("/proposals", json={
-        "title": "Weekend", "start_time": "2026-02-10T00:00:00+00:00", "end_time": "2026-02-12T00:00:00+00:00",
+        "title": "Weekend", "start_time": "2099-02-10T00:00:00+00:00", "end_time": "2099-02-12T00:00:00+00:00",
         "participant_user_ids": [anna["id"], bob["id"]],
     }, headers=admin_headers).json()
     assert client.post(f"/proposals/{proposal['id']}/vote", json={"vote": "yes"}, headers=auth(client, "anna", "password1")).json()["status"] == "open"
     closed = client.post(f"/proposals/{proposal['id']}/vote", json={"vote": "no"}, headers=auth(client, "bob", "password1")).json()
     assert closed["status"] == "closed"
-    assert closed["results"] == {"yes_count": 1, "no_count": 1, "total_votes": 2, "yes_percent": 50.0, "no_percent": 50.0}
+    assert closed["dates"][0]["results"] == {"yes_count": 1, "no_count": 1, "total_votes": 2, "yes_percent": 50.0, "no_percent": 50.0}
 
 
 def test_proposal_permissions_and_admin_close(client, admin_headers):
     anna = register(client, "anna")
     proposal = client.post("/proposals", json={
-        "title": "Trip", "start_time": "2026-03-10T00:00:00+00:00", "end_time": "2026-03-12T00:00:00+00:00",
+        "title": "Trip", "start_time": "2099-03-10T00:00:00+00:00", "end_time": "2099-03-12T00:00:00+00:00",
         "participant_user_ids": [anna["id"]],
     }, headers=admin_headers).json()
     assert client.post(f"/proposals/{proposal['id']}/close", headers=auth(client, "anna", "password1")).status_code == 403
@@ -56,7 +56,7 @@ def test_proposal_permissions_and_admin_close(client, admin_headers):
 
 def create_trip(client, headers, *participants):
     response = client.post("/proposals", json={
-        "title": "Trip", "start_time": "2026-04-10T00:00:00+00:00", "end_time": "2026-04-12T00:00:00+00:00",
+        "title": "Trip", "start_time": "2099-04-10T00:00:00+00:00", "end_time": "2099-04-12T00:00:00+00:00",
         "participant_user_ids": [user["id"] for user in participants],
     }, headers=headers)
     assert response.status_code == 200, response.text
@@ -75,7 +75,7 @@ def test_admin_chooses_how_an_event_ends_regardless_of_votes(client, admin_heade
         assert proposal["outcome"] is None
         client.post(f"/proposals/{proposal['id']}/vote", json={"vote": vote}, headers=bob_headers)
         url = f"/proposals/{proposal['id']}/close"
-        assert client.post(url, json={"outcome": outcome}, headers=anna_headers).status_code == 403
+        assert client.post(url, json={"outcome": outcome}, headers=bob_headers).status_code == 403
         assert client.post(url, json={"outcome": "postponed"}, headers=admin_headers).status_code == 422
 
         ended = client.post(url, json={"outcome": outcome}, headers=admin_headers).json()
@@ -108,5 +108,7 @@ def test_events_closed_before_endings_existed_keep_their_result(client, admin_he
 
     with store.transaction() as data:
         data["proposals"][0]["outcome"] = None
+        data["proposals"][0]["chosen_date_id"] = None
 
-    assert client.get("/proposals", headers=admin_headers).json()[0]["outcome"] == "created"
+    listed = client.get("/proposals", headers=admin_headers).json()[0]
+    assert (listed["outcome"], listed["chosen_date_id"]) == ("created", proposal["dates"][0]["id"])

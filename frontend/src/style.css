@@ -1,5 +1,6 @@
 @import './styles/calendar.css';
 @import './styles/availability.css';
+@import './styles/events.css';
 @import './styles/groups.css';
 
 :root {
@@ -435,11 +436,10 @@ p { color: var(--muted); margin: 0 0 8px; }
   header h1 { font-size: 20px; line-height: 1.15; }
   .theme-toggle { padding: 8px 10px; }
   .theme-toggle svg { width: 16px; height: 16px; }
-  .header-actions { display: grid; grid-template-columns: 44px minmax(0, 1fr); justify-content: stretch; width: 100%; }
+  .header-actions { width: 100%; }
   .header-actions .theme-toggle { width: 44px; padding: 8px; font-size: 0; }
   .header-actions .theme-toggle svg { margin: 0; }
-  .header-actions .secondary:not(.theme-toggle) { width: 100%; }
-  .header-actions .logout-button { grid-column: 2; }
+  .header-actions > .secondary:not(.theme-toggle):not(.action-icon) { flex: 1 1 auto; }
   .user-meta { font-size: 13px; }
   .mobile-tabs .toggle { gap: 6px; padding-inline: 6px; font-size: 12px; }
   .mobile-tabs .toggle svg { width: 16px; height: 16px; }

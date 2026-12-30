@@ -172,6 +172,24 @@ def test_people_who_voted_against_a_created_event_stay_free(client, people, admi
     assert [item["username"] for item in conflicts] == ["anna"]
 
 
+def test_only_the_chosen_date_of_an_event_takes_up_time(client, people):
+    headers, ids = people
+    options = [{"start_time": at(6, day, 18), "end_time": at(6, day, 20)} for day in (5, 6)]
+    event = client.post("/proposals", json={
+        "title": "Kino", "dates": options, "is_all_day": False, "participant_user_ids": [ids["bob"], ids["carl"]],
+    }, headers=headers["anna"]).json()
+    first, second = (date["id"] for date in event["dates"])
+    for name, date_id, vote in [("bob", first, "no"), ("bob", second, "yes"), ("carl", first, "yes"), ("carl", second, "no")]:
+        client.post(f"/proposals/{event['id']}/vote", json={"date_id": date_id, "vote": vote}, headers=headers[name])
+    with store.transaction() as data:
+        data["proposals"][0].update(outcome="created", chosen_date_id=second)
+
+    assert ask(client, people, "conflicts", start_time=at(6, 5), end_time=at(6, 6)) == []
+    # carl voted against the chosen date.
+    conflicts = ask(client, people, "conflicts", start_time=at(6, 6), end_time=at(6, 7))
+    assert [(item["username"], local(item["start_time"])) for item in conflicts] == [("anna", "06-06 18:00"), ("bob", "06-06 18:00")]
+
+
 def test_free_days_fit_between_everyones_busy_dates(client, people, admin_headers):
     headers, _ = people
     add_busy(client, headers["anna"], at(6, 1), at(6, 3))

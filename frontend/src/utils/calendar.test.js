@@ -19,11 +19,17 @@ describe('calendar utilities', () => {
     expect(() => buildDateRange({ ...day, start: '', isAllDay: true })).toThrow('Koniec musi być późniejszy');
   });
 
-  it('renders only open and created proposals on the calendar', () => {
-    const accepted = { id: 1, status: 'closed', outcome: 'created', results: { yes_count: 2, no_count: 1 }, start_time: '2026-05-10T00:00:00Z', end_time: '2026-05-11T00:00:00Z' };
-    const rejected = { ...accepted, id: 2, outcome: 'cancelled', results: { yes_count: 1, no_count: 2 } };
-    expect(proposalCalendarStatus(accepted)).toBe('accepted');
-    expect(getProposalsForDate([accepted, rejected], new Date(2026, 4, 10)).map((proposal) => proposal.id)).toEqual([1]);
+  it('shows every date of an open event and only the chosen date of a created one', () => {
+    const day = (number) => ({ start_time: new Date(2026, 4, number).toISOString(), end_time: new Date(2026, 4, number + 1).toISOString() });
+    const dates = [{ id: 7, ...day(10) }, { id: 8, ...day(12) }];
+    const open = { id: 1, status: 'open', outcome: null, dates, ...day(10) };
+    const created = { id: 2, status: 'closed', outcome: 'created', chosen_date_id: 8, dates, ...day(12) };
+    const cancelled = { ...created, id: 3, outcome: 'cancelled', chosen_date_id: null };
+    const shown = (number) => getProposalsForDate([open, created, cancelled], new Date(2026, 4, number))
+      .map((proposal) => [proposal.calendarKey, proposal.calendarStatus, proposal.start_time]);
+    expect(shown(10)).toEqual([['proposal-1-7', 'pending', dates[0].start_time]]);
+    expect(shown(11)).toEqual([]);
+    expect(shown(12)).toEqual([['proposal-1-8', 'pending', dates[1].start_time], ['proposal-2-8', 'accepted', dates[1].start_time]]);
   });
 
   it('follows the ending chosen by an admin instead of the votes', () => {
