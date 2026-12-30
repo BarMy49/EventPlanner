@@ -138,9 +138,6 @@ class PushSubscriptionIn(BaseModel):
     endpoint: str = Field(max_length=2000)
     keys: PushSubscriptionKeys
 
-class PushSubscriptionRemove(BaseModel):
-    endpoint: str
-
 
 class GoogleCalendarConnectOut(BaseModel):
     authorization_url: str

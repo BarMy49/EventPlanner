@@ -141,11 +141,6 @@ def test_a_browser_belongs_to_the_last_person_who_turned_it_on(client, people, e
     push.send_pending_pushes()
     assert len(push_service.requests) == 1
 
-    send(client, "POST", "/push/subscriptions/remove", people["bob"], {"endpoint": browser.endpoint})
-    create(client, people["anna"], event)
-    push.send_pending_pushes()
-    assert len(push_service.requests) == 1
-
 
 def test_only_push_services_are_accepted(client, admin_headers):
     good = Browser("https://fcm.googleapis.com/fcm/send/abc").subscription()

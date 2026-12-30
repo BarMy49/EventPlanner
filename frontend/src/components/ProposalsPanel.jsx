@@ -1,14 +1,14 @@
 import ProposalForm from './ProposalForm.jsx';
 import ProposalItem from './ProposalItem.jsx';
 
-export default function ProposalsPanel({ className, proposals, users, currentUser, api, save }) {
+export default function ProposalsPanel({ className, proposals, openedEvent, ...shared }) {
   return <section className={`card proposals-card side-card ${className}`}>
-    <ProposalForm users={users} currentUser={currentUser} api={api} save={save} />
+    <ProposalForm {...shared} />
 
     <div className="proposal-list">
       {proposals.length === 0 && <p className="empty-state">Brak wydarzeń.</p>}
       {proposals.map((proposal) => (
-        <ProposalItem proposal={proposal} currentUser={currentUser} api={api} save={save} key={proposal.id} />
+        <ProposalItem proposal={proposal} opened={openedEvent?.id === proposal.id ? openedEvent : null} {...shared} key={proposal.id} />
       ))}
     </div>
   </section>;

@@ -2,6 +2,9 @@
 
 It needs no account anywhere. The app signs its messages with its own key, which it creates on the
 first start and keeps in the database. Losing the key would silently end all subscriptions.
+
+Turning notifications off happens in the browser alone. The push service then answers that the
+subscription is gone, and the app forgets it.
 """
 import base64
 import json
@@ -17,7 +20,7 @@ from pywebpush import WebPushException, webpush
 from .auth import get_current_user
 from .config import push_contact
 from .helpers import find_user_by_id
-from .schemas import PushKeyOut, PushSubscriptionIn, PushSubscriptionRemove
+from .schemas import PushKeyOut, PushSubscriptionIn
 from .store import load_data, transaction
 
 KEY_SETTING = "push_private_key"
@@ -60,14 +63,6 @@ def add_push_subscription(data: PushSubscriptionIn, current_user: dict = Depends
         subscriptions.append({"endpoint": data.endpoint, "p256dh": data.keys.p256dh, "auth": data.keys.auth})
         del subscriptions[:-SUBSCRIPTIONS_PER_USER]
     return {"subscribed": True}
-
-
-@router.post("/subscriptions/remove")
-def remove_push_subscription(data: PushSubscriptionRemove, current_user: dict = Depends(get_current_user)):
-    with transaction() as store:
-        user = find_user_by_id(store, current_user["id"])
-        _remove_subscriptions({"users": [user]}, {data.endpoint})
-    return {"subscribed": False}
 
 
 def ensure_push_key() -> None:
