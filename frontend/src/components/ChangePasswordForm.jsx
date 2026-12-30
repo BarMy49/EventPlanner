@@ -1,0 +1,48 @@
+import { useState } from 'react';
+import { Save, X } from 'lucide-react';
+import NewPasswordFields, { PASSWORDS_DIFFER } from './NewPasswordFields.jsx';
+
+export default function ChangePasswordForm({ username, onChangePassword, onClose }) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeated, setRepeated] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+    if (password !== repeated) {
+      setError(PASSWORDS_DIFFER);
+      return;
+    }
+    try {
+      await onChangePassword(currentPassword, password);
+      setDone(true);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  if (done) {
+    return <div className="user-edit" role="status">
+      <p>Hasło zostało zmienione. Inne urządzenia zostały wylogowane.</p>
+      <div className="user-actions"><button type="button" className="secondary" onClick={onClose}><X size={16}/> Zamknij</button></div>
+    </div>;
+  }
+
+  return <form className="user-edit" onSubmit={submit}>
+    {/* Tells password managers which account this is. */}
+    <input type="text" value={username} autoComplete="username" readOnly hidden />
+    <label>
+      Obecne hasło
+      <input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} maxLength={128} autoComplete="current-password" required />
+    </label>
+    <NewPasswordFields password={password} repeated={repeated} onPasswordChange={setPassword} onRepeatedChange={setRepeated} />
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="user-actions">
+      <button type="button" className="secondary" onClick={onClose}><X size={16}/> Anuluj</button>
+      <button><Save size={16}/> Zapisz hasło</button>
+    </div>
+  </form>;
+}

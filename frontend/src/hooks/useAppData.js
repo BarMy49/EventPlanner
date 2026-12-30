@@ -4,6 +4,7 @@ import { request } from '../utils/api.js';
 const EMPTY_DATA = {
   currentUser: null,
   users: [],
+  groups: [],
   busy: [],
   proposals: [],
   calendarConnection: null,
@@ -26,8 +27,9 @@ export function useAppData() {
     const busy = await request('/busy', options);
     const proposals = await request('/proposals', options);
     const users = await request('/users', options);
+    const groups = await request('/groups', options);
     const calendarConnection = await request('/integrations/google-calendar/status', options);
-    setData({ currentUser, users, busy, proposals, calendarConnection });
+    setData({ currentUser, users, groups, busy, proposals, calendarConnection });
   }
 
   // Runs one change, then `onSaved` (for example to clear a form), then reloads the data.
@@ -39,8 +41,29 @@ export function useAppData() {
       onSaved?.();
       await loadData();
     } catch (err) {
-      setMessage(err.message);
+      showError(err);
     }
+  }
+
+  // A login ends after a week, when the password changes, and when the account is deleted.
+  function showError(err) {
+    if (err.status === 401) logout();
+    setMessage(err.status === 401 ? 'Twoja sesja wygasła. Zaloguj się ponownie.' : err.message);
+  }
+
+  async function startSession(accessToken) {
+    await loadData(accessToken);
+    localStorage.setItem('token', accessToken);
+    setToken(accessToken);
+  }
+
+  // The API ends every login of this person and returns a new one for this device.
+  async function changePassword(currentPassword, newPassword) {
+    const login = await api('/users/me/password', {
+      method: 'POST',
+      json: { current_password: currentPassword, new_password: newPassword },
+    });
+    await startSession(login.access_token);
   }
 
   async function submitAuth({ mode, username, password }) {
@@ -61,9 +84,7 @@ export function useAppData() {
       if (!login.access_token) {
         throw new Error('Logowanie nie zwróciło tokena dostępu.');
       }
-      await loadData(login.access_token);
-      localStorage.setItem('token', login.access_token);
-      setToken(login.access_token);
+      await startSession(login.access_token);
     } catch (err) {
       localStorage.removeItem('token');
       setToken('');
@@ -83,11 +104,8 @@ export function useAppData() {
 
   useEffect(() => {
     if (!token) return;
-    loadData(token).catch((err) => {
-      if (err.status === 401 || err.status === 403) logout();
-      setMessage(err.message);
-    });
+    loadData(token).catch(showError);
   }, [token]);
 
-  return { ...data, token, message, setMessage, setCalendarConnection, api, save, submitAuth, logout };
+  return { ...data, token, message, setMessage, setCalendarConnection, api, save, submitAuth, startSession, changePassword, logout };
 }

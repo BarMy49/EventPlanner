@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from .schemas import UserOut, BusySlotOut, ProposalDateOut, ProposalOut
-from .auth import hash_password, verify_password
+from .auth import hash_password, set_password, verify_password
 from .store import parse_time, transaction
 from .config import admin_credentials
+from .groups import visible_user_ids
 
 def user_public(user: dict) -> UserOut:
     return UserOut(id=user["id"], username=user["username"], is_admin=bool(user.get("is_admin")))
@@ -190,7 +191,10 @@ def require_time_to_vote(proposal: dict) -> None:
     if voting_has_ended(proposal):
         raise HTTPException(status_code=400, detail="Voting would already be over. Choose a later date or deadline")
 
-def resolve_participant_user_ids(store: dict, participant_user_ids: list[int], current_user: dict) -> list[int]:
+def resolve_participant_user_ids(
+    store: dict, participant_user_ids: list[int], current_user: dict, creator_user_id: int | None = None,
+) -> list[int]:
+    """Checks whom current_user invites. The creator can be someone else when an admin edits an event."""
     participant_ids = []
     for user_id in participant_user_ids:
         if user_id not in participant_ids:
@@ -198,12 +202,12 @@ def resolve_participant_user_ids(store: dict, participant_user_ids: list[int], c
 
     if not participant_ids:
         raise HTTPException(status_code=400, detail="Choose at least one event participant")
-    if current_user["id"] in participant_ids:
+    if (creator_user_id or current_user["id"]) in participant_ids:
         raise HTTPException(status_code=400, detail="Event creator cannot be a participant")
 
-    existing_user_ids = {user["id"] for user in store["users"]}
-    missing_user_ids = [user_id for user_id in participant_ids if user_id not in existing_user_ids]
-    if missing_user_ids:
+    # Someone outside the creator's groups gets the same answer as someone who does not exist.
+    allowed_user_ids = {user["id"] for user in store["users"]} & visible_user_ids(store, current_user)
+    if not allowed_user_ids.issuperset(participant_ids):
         raise HTTPException(status_code=404, detail="Participant user not found")
 
     return participant_ids
@@ -268,16 +272,15 @@ def ensure_admin_user() -> None:
     with transaction() as store:
         admin = next((u for u in store["users"] if u["username"] == username), None)
 
-        if admin:
-            admin["is_admin"] = True
-            if not admin.get("password_hash") or not verify_password(password, admin["password_hash"]):
-                admin["password_hash"] = hash_password(password)
-            return
+        if not admin:
+            admin = {"id": store["next_user_id"], "username": username}
+            store["next_user_id"] += 1
+            store["users"].append(admin)
 
-        store["users"].append({
-            "id": store["next_user_id"],
-            "username": username,
-            "password_hash": hash_password(password),
-            "is_admin": True,
-        })
-        store["next_user_id"] += 1
+        admin["is_admin"] = True
+        # ADMIN_PASSWORD counts only when it is new. Otherwise a restart would undo a password that
+        # was changed in the app.
+        applied_hash = admin.get("env_password_hash")
+        if not applied_hash or not verify_password(password, applied_hash):
+            admin["env_password_hash"] = hash_password(password)
+            set_password(admin, admin["env_password_hash"])

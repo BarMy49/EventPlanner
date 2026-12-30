@@ -1,10 +1,12 @@
+import hashlib
+import hmac
 import os
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from .store import find_user_by_username
+from .store import load_data
 
 SECRET_KEY = os.getenv("SECRET_KEY", "CHANGE_ME_IN_PRODUCTION")
 ALGORITHM = "HS256"
@@ -22,9 +24,20 @@ def hash_password(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def create_access_token(username: str) -> str:
+def set_password(user: dict, password_hash: str) -> None:
+    """Changes a password. This also ends the user's logins and cancels an unused reset link."""
+    user["password_hash"] = password_hash
+    user.pop("password_reset", None)
+
+
+def password_fingerprint(user: dict) -> str:
+    """Part of every login token, so that a token stops working when the password changes."""
+    return hmac.new(SECRET_KEY.encode(), (user.get("password_hash") or "").encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def create_access_token(user: dict) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    payload = {"sub": username, "exp": expire}
+    payload = {"sub": str(user["id"]), "pwd": password_fingerprint(user), "exp": expire}
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
@@ -36,13 +49,12 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
     )
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        username = payload.get("sub")
-        if username is None:
-            raise credentials_exception
     except JWTError:
         raise credentials_exception
 
-    user = find_user_by_username(username)
-    if user is None:
+    # Tokens from before this check have no "pwd", so everyone logs in once more after the update.
+    fingerprint = str(payload.get("pwd", ""))
+    user = next((item for item in load_data()["users"] if str(item["id"]) == payload.get("sub")), None)
+    if user is None or not hmac.compare_digest(fingerprint, password_fingerprint(user)):
         raise credentials_exception
     return user

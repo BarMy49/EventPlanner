@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 
-export default function UserForm({ api, save }) {
+export default function UserForm({ groups, api, save }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
+  const [chosenGroupId, setChosenGroupId] = useState(null);
+  // Until something is chosen, new people join the oldest group.
+  const groupId = chosenGroupId ?? String(groups[0]?.id ?? '');
 
   function resetForm() {
     setUsername('');
@@ -16,7 +19,7 @@ export default function UserForm({ api, save }) {
     e.preventDefault();
     save(() => api('/users', {
       method: 'POST',
-      json: { username: username.trim(), password, is_admin: isAdmin },
+      json: { username: username.trim(), password, is_admin: isAdmin, group_id: groupId ? Number(groupId) : null },
     }), resetForm);
   }
 
@@ -43,6 +46,13 @@ export default function UserForm({ api, save }) {
         autoComplete="new-password"
         required
       />
+    </label>
+    <label>
+      Grupa
+      <select value={groupId} onChange={e => setChosenGroupId(e.target.value)}>
+        {groups.map((group) => <option value={group.id} key={group.id}>{group.name}</option>)}
+        <option value="">Bez grupy</option>
+      </select>
     </label>
     <label className="checkbox-label">
       <input type="checkbox" checked={isAdmin} onChange={e => setIsAdmin(e.target.checked)} />

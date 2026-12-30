@@ -86,6 +86,31 @@ MIGRATIONS = [
         "CREATE TABLE data_file_import (sha256 TEXT NOT NULL, imported_at TEXT NOT NULL)",
     ],
     [
+        "ALTER TABLE users ADD COLUMN env_password_hash TEXT",
+        "ALTER TABLE users ADD COLUMN password_reset_hash TEXT",
+        "ALTER TABLE users ADD COLUMN password_reset_expires_at TEXT",
+        """CREATE TABLE groups (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            owner_user_id INTEGER REFERENCES users (id) DEFERRABLE INITIALLY DEFERRED,
+            invite_code TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE group_members (
+            group_id INTEGER NOT NULL REFERENCES groups (id),
+            user_id INTEGER NOT NULL REFERENCES users (id),
+            position INTEGER NOT NULL,
+            PRIMARY KEY (group_id, user_id)
+        )""",
+        # Everyone could see everyone before groups existed, so they all start in one group.
+        # normalize_data() does the same for people who come from data.json.
+        """INSERT INTO groups (id, name, invite_code, created_at)
+            SELECT 1, 'Główna grupa', lower(hex(randomblob(16))), strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')
+            WHERE EXISTS (SELECT 1 FROM users)""",
+        "INSERT INTO group_members (group_id, user_id, position) SELECT 1, id, id FROM users",
+        "INSERT INTO counters (name, value) SELECT 'next_group_id', 2 WHERE EXISTS (SELECT 1 FROM users)",
+    ],
+    [
         # An event can have several proposed dates, and people vote on each of them. Until now an
         # event had exactly one date, so that date gets the ID of its event. This also keeps the
         # links to Google Calendar valid, which now belong to a date.
@@ -130,7 +155,7 @@ MIGRATIONS = [
     ],
 ]
 
-COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id", "next_date_id", "next_notification_id")
+COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id", "next_group_id", "next_date_id", "next_notification_id")
 SLOT_COLUMNS = ("user_id", "start_time", "end_time")
 PROPOSAL_COLUMNS = (
     "creator_user_id", "title", "is_all_day", "status", "outcome", "chosen_date_id", "vote_deadline",
@@ -139,13 +164,17 @@ PROPOSAL_COLUMNS = (
 DATE_COLUMNS = ("start_time", "end_time")
 CALENDAR_COLUMNS = ("refresh_token", "connected_at", "last_sync_at", "last_error")
 LINK_COLUMNS = ("event_id", "state")
+GROUP_COLUMNS = ("name", "owner_user_id", "invite_code", "created_at")
 NOTIFICATION_COLUMNS = ("proposal_id", "title", "body", "created_at", "is_read", "is_pushed")
 SUBSCRIPTION_COLUMNS = ("p256dh", "auth")
 
 # Table: (key columns, other columns). Tables come after the ones they reference.
 TABLES = {
     "counters": (("name",), ("value",)),
-    "users": (("id",), ("username", "password_hash", "is_admin", "oauth_state", "oauth_state_expires_at")),
+    "users": (("id",), (
+        "username", "password_hash", "is_admin", "oauth_state", "oauth_state_expires_at",
+        "env_password_hash", "password_reset_hash", "password_reset_expires_at",
+    )),
     "google_calendars": (("user_id",), CALENDAR_COLUMNS),
     "google_event_links": (("user_id", "date_id"), LINK_COLUMNS),
     "notifications": (("id",), ("user_id", *NOTIFICATION_COLUMNS)),
@@ -155,6 +184,8 @@ TABLES = {
     "proposal_dates": (("id",), ("proposal_id", *DATE_COLUMNS)),
     "proposal_participants": (("proposal_id", "user_id"), ("position",)),
     "date_votes": (("date_id", "user_id"), ("vote",)),
+    "groups": (("id",), GROUP_COLUMNS),
+    "group_members": (("group_id", "user_id"), ("position",)),
     "settings": (("name",), ("value",)),
 }
 
@@ -162,10 +193,11 @@ TABLES = {
 RECORD_FIELDS = {
     "users": {
         "id", "username", "password_hash", "is_admin", "google_calendar_oauth_state", "google_calendar",
-        "notifications", "push_subscriptions",
+        "env_password_hash", "password_reset", "notifications", "push_subscriptions",
     },
     "busy_slots": {"id", *SLOT_COLUMNS},
     "proposals": {"id", *PROPOSAL_COLUMNS, "dates", "participant_user_ids", "votes"},
+    "groups": {"id", *GROUP_COLUMNS, "member_user_ids"},
 }
 
 Rows = dict[str, dict[tuple, tuple]]
@@ -255,6 +287,13 @@ def _read(conn: sqlite3.Connection) -> dict[str, Any]:
                 "value": row["oauth_state"],
                 "expires_at": row["oauth_state_expires_at"],
             }
+        if row["env_password_hash"]:
+            user["env_password_hash"] = row["env_password_hash"]
+        if row["password_reset_hash"]:
+            user["password_reset"] = {
+                "token_hash": row["password_reset_hash"],
+                "expires_at": row["password_reset_expires_at"],
+            }
         users[row["id"]] = user
     for row in conn.execute("SELECT * FROM google_calendars"):
         users[row["user_id"]]["google_calendar"] = {
@@ -297,9 +336,14 @@ def _read(conn: sqlite3.Connection) -> dict[str, Any]:
     for row in conn.execute("SELECT * FROM date_votes ORDER BY rowid"):
         date_owners[row["date_id"]]["votes"].append({key: row[key] for key in ("user_id", "date_id", "vote")})
 
+    groups = {row["id"]: {**dict(row), "member_user_ids": []} for row in conn.execute("SELECT * FROM groups ORDER BY id")}
+    for row in conn.execute("SELECT * FROM group_members ORDER BY group_id, position"):
+        groups[row["group_id"]]["member_user_ids"].append(row["user_id"])
+
     data["users"] = list(users.values())
     data["busy_slots"] = slots
     data["proposals"] = list(proposals.values())
+    data["groups"] = list(groups.values())
     data["settings"] = {row["name"]: row["value"] for row in conn.execute("SELECT * FROM settings")}
     return data
 
@@ -321,9 +365,11 @@ def _to_rows(data: dict[str, Any]) -> Rows:
         add("counters", (name,), (data[name],))
     for user in data["users"]:
         state = user.get("google_calendar_oauth_state") or {}
+        reset = user.get("password_reset") or {}
         add("users", (user["id"],), (
             user["username"], user.get("password_hash"), bool(user.get("is_admin")),
             state.get("value"), state.get("expires_at"),
+            user.get("env_password_hash"), reset.get("token_hash"), reset.get("expires_at"),
         ))
         calendar = user.get("google_calendar")
         if calendar is not None:
@@ -344,6 +390,10 @@ def _to_rows(data: dict[str, Any]) -> Rows:
             add("proposal_participants", (proposal["id"], user_id), (position,))
         for vote in proposal["votes"]:
             add("date_votes", (vote["date_id"], vote["user_id"]), (vote["vote"],))
+    for group in data["groups"]:
+        add("groups", (group["id"],), _values(group, GROUP_COLUMNS))
+        for position, user_id in enumerate(group["member_user_ids"]):
+            add("group_members", (group["id"], user_id), (position,))
     for name, value in data["settings"].items():
         add("settings", (name,), (value,))
     return rows

@@ -75,7 +75,7 @@ def test_first_start_imports_the_old_data_file(data_file):
         assert [(u["id"], u["username"], u["is_admin"]) for u in client.get("/users", headers=admin).json()] == [
             (1, "admin", True), (5, "bob", False), (2, "Zażółć", False),
         ]
-        slots = client.get("/busy", headers=anna).json()
+        slots = client.get("/busy", headers=admin).json()
         assert [(s["id"], s["username"]) for s in slots] == [(3, "Zażółć"), (7, "unknown")]
 
         kino, gory = client.get("/proposals", headers=anna).json()
@@ -85,6 +85,12 @@ def test_first_start_imports_the_old_data_file(data_file):
         results = gory["dates"][0]["results"]
         assert results["yes_count"] == results["no_count"] == 1
         assert (kino["outcome"], gory["outcome"]) == (None, "cancelled")
+
+        # Everyone from before groups existed still sees the others.
+        bob = auth(client, "bob", "password1")
+        for headers in (anna, bob):
+            assert [u["username"] for u in client.get("/users", headers=headers).json()] == ["bob", "Zażółć"]
+            assert [s["username"] for s in client.get("/busy", headers=headers).json()] == ["Zażółć"]
 
         # Deleted records keep their IDs, so a new record never takes over an old one's.
         assert register(client, "new")["id"] == 6
