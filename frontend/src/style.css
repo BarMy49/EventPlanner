@@ -192,8 +192,10 @@ p { color: var(--muted); margin: 0 0 8px; }
 .proposal-head small { font-size: 12px; }
 .status-pill { flex: 0 0 auto; border-radius: 999px; padding: 4px 8px; background: var(--surface-muted); color: var(--muted); font-size: 12px; font-weight: 900; }
 .status-pill.open { background: #dbeafe; color: #1d4ed8; }
-.status-pill.closed { background: var(--busy-chip); color: var(--busy-text); }
+.status-pill.created { background: #dcfce7; color: #166534; }
+.status-pill.cancelled { background: var(--busy-chip); color: var(--busy-text); }
 :root[data-theme='dark'] .status-pill.open { background: #12324d; color: #7dd3fc; }
+:root[data-theme='dark'] .status-pill.created { background: #14532d; color: #dcfce7; }
 .proposal-votes, .proposal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .proposal-votes button { flex: 1 1 120px; }
 .vote-yes.active { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .72); }
