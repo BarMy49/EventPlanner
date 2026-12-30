@@ -58,6 +58,11 @@ export function describeRepeat(slot) {
   return `Powtarza się ${REPEAT_LABELS[slot.repeat].toLowerCase()}${day}${until}`;
 }
 
+// Short, because it has to fit in a calendar day: 8 or 17:30.
+function formatHour(date) {
+  return date.getMinutes() ? `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}` : String(date.getHours());
+}
+
 // Everyone busy on the given day. `hours` is empty for a person who is busy all day.
 export function getBusyPeople(slots, date) {
   const dayStart = startOfDay(date);
@@ -80,7 +85,7 @@ export function getBusyPeople(slots, date) {
       username,
       hours: allDay ? '' : periods
         .sort((a, b) => a[0] - b[0])
-        .map(([start, end]) => `${formatTime(start)}-${end >= dayEnd ? '24:00' : formatTime(end)}`)
+        .map(([start, end]) => `${formatHour(start)}-${end >= dayEnd ? 24 : formatHour(end)}`)
         .join(', '),
     }));
 }

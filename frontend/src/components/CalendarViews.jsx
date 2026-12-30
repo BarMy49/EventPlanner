@@ -96,8 +96,8 @@ function MiniMonth({ date, slots, onOpenMonth }) {
               className={[
                 'mini-day',
                 outside ? 'outside-month' : '',
-                people.length ? 'busy-marker' : '',
-                people.length && people.every((person) => person.hours) ? 'busy-hours' : '',
+                people.length ? 'busy-hours-marker' : '',
+                people.some((person) => !person.hours) ? 'busy-marker' : '',
               ].filter(Boolean).join(' ')}
               key={day.toISOString()}
               title={title}

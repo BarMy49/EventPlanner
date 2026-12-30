@@ -40,7 +40,7 @@ describe('busy dates', () => {
       { username: 'dora', is_all_day: true, start_time: at(2026, 5, 11), end_time: at(2026, 5, 12) },
     ];
     expect(getBusyPeople(slots, new Date(2026, 5, 10))).toEqual([
-      { username: 'anna', hours: '00:00-06:00, 17:00-19:30, 22:00-24:00' },
+      { username: 'anna', hours: '0-6, 17-19:30, 22-24' },
       { username: 'bob', hours: '' },
       { username: 'carl', hours: '' },
     ]);

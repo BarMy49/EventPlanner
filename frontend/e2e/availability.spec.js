@@ -45,7 +45,7 @@ test('busy hours repeat, and events are planned around them', async ({ page }) =
   const next = page.getByRole('button', { name: 'Następny' });
   await next.click();
   await next.click();
-  await expect(page.locator('.busy-users span', { hasText: 'zosia 17:00-19:00' })).toHaveCount(3);
+  await expect(page.locator('.busy-users span', { hasText: 'zosia 17-19' })).toHaveCount(3);
 
   // The form warns about the repeat on the 8th.
   await openPanel(page, 'Wydarzenia');

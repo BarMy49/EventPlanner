@@ -1,12 +1,13 @@
 .date-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 8px; align-items: end; }
+.slot-form .checkbox-label input { margin: 0; }
 .slot-item small { display: block; margin-top: 3px; color: var(--muted); font-weight: 800; }
 
 .busy-users span.busy-hours { background: transparent; box-shadow: inset 0 0 0 1px var(--busy-chip); }
-.mini-day.busy-marker.busy-hours { background: transparent; color: var(--text); }
+.mini-day.busy-hours-marker::after { content: ""; position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--busy-text); }
 
 .date-finder { display: grid; gap: 10px; margin: 14px 0; }
 .date-finder-body { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft); }
-.date-suggestions { display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.date-suggestions { display: grid; gap: 6px; max-height: 260px; margin-bottom: 8px; overflow: auto; }
 .date-suggestions button { justify-content: space-between; text-align: left; }
 .date-suggestions small { color: var(--muted); }
 
@@ -16,3 +17,7 @@
 .conflict-warning > div { min-width: 0; overflow-wrap: anywhere; }
 .conflict-warning ul { margin: 6px 0; padding-left: 18px; }
 :root[data-theme='dark'] .conflict-warning { background: #713f12; color: #fef3c7; }
+
+@media (max-width: 950px) {
+  .busy-users span.busy-hours { box-shadow: inset 0 0 0 1px var(--busy-text); }
+}
