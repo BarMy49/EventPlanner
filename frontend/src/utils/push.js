@@ -42,7 +42,9 @@ export async function turnOnPush(token) {
   const { public_key: publicKey } = await request('/push/key', { token });
   // An old subscription can belong to an earlier key of the server.
   await (await registration.pushManager.getSubscription())?.unsubscribe();
-  const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(publicKey) });
+  const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(publicKey) })
+    // Some browsers, such as Brave, block the service that delivers notifications.
+    .catch(() => { throw new Error('Ta przeglądarka nie pozwoliła włączyć powiadomień. Sprawdź jej ustawienia albo użyj innej.'); });
   await send(token, subscription);
 }
 

@@ -8,11 +8,14 @@ MVP aplikacji do planowania eventów.
 - Użytkownicy tworzą konta
 - Każdy dodaje terminy, kiedy nie może: całe dni albo wybrane godziny, jednorazowo albo z powtarzaniem
 - Kalendarz pokazuje wspólne zajęte terminy
-- Użytkownicy tworzą propozycje dat spotkań/wyjazdów i głosują za albo przeciw
+- Użytkownicy tworzą wydarzenia z jednym albo kilkoma terminami, a uczestnicy głosują za albo przeciw każdemu z nich
+- Autor może edytować wydarzenie, dopóki trwa głosowanie, ustawić koniec głosowania i zakończyć je wcześniej.
+  Wszyscy widzą, kto jeszcze nie zagłosował
+- Powiadomienia o nowych głosowaniach i wynikach są w aplikacji (dzwonek) i, po włączeniu, w przeglądarce lub telefonie
 - Formularz wydarzenia podpowiada terminy, w których autor i uczestnicy są wolni, i ostrzega, gdy ktoś jest zajęty.
   Utworzone wydarzenia też zajmują czas, chyba że ktoś głosował przeciw
 - Administrator może dodawać, edytować i usuwać terminy wszystkich użytkowników
-- Administrator może zakończyć głosowanie w dowolnym momencie, tworząc albo odwołując wydarzenie, niezależnie od oddanych głosów
+- Administrator może edytować i zakończyć każde głosowanie, tworząc albo odwołując wydarzenie, niezależnie od oddanych głosów
 - Administrator może tworzyć, edytować i usuwać konta użytkowników
 - Użytkownicy widzą tylko osoby ze swoich grup i ich zajęte terminy, a administrator widzi wszystkich
 - Do grupy dołącza się przez link z zaproszeniem
@@ -104,6 +107,28 @@ Można należeć do kilku grup. Wydarzenie widzą jego autor, uczestnicy i admin
 - Administrator widzi wszystkie grupy, zarządza nimi i może dodać do nich dowolną osobę.
 - Po aktualizacji z wersji bez grup wszystkie istniejące konta trafiają do jednej grupy „Główna grupa”.
 
+## Głosowanie
+
+Głosowanie kończy się, gdy wszyscy zagłosują na każdy termin, gdy minie ustawiony koniec głosowania albo
+gdy zakończy je autor lub administrator. Bez ustawionego końca trwa do początku pierwszego terminu.
+
+- Wygrywa termin, który ma więcej głosów za niż przeciw. Jeśli takich jest kilka, liczy się najwięcej głosów za,
+  potem najmniej przeciw, a potem wcześniejsza data. Jeśli nie ma żadnego, wydarzenie zostaje odwołane.
+- Autor i administrator mogą utworzyć wydarzenie w dowolnym z terminów albo je odwołać, bez względu na głosy.
+- Wyniki widać dopiero po zakończeniu głosowania.
+- Po zmianie terminów głosy na te, które zostały, są zachowane. Zakończonego wydarzenia nie można edytować.
+- Po aktualizacji ze starszej wersji otwarte głosowania na minione terminy kończą się same, zgodnie z głosami.
+
+## Powiadomienia
+
+Dzwonek w nagłówku pokazuje nowe głosowania, zmiany terminów i wyniki. Przycisk **Powiadamiaj mnie na tym
+urządzeniu** włącza też powiadomienia przeglądarki, które przychodzą, gdy aplikacja jest zamknięta.
+
+- Nie wymagają konta w żadnej usłudze ani konfiguracji. Backend sam tworzy potrzebny klucz i trzyma go w bazie.
+- Działają tylko przez HTTPS (oraz na `localhost`), a serwer musi mieć dostęp do internetu.
+- Na iPhonie i iPadzie trzeba najpierw dodać stronę do ekranu początkowego i otworzyć ją z nowej ikony.
+- Godziny w powiadomieniach są w strefie `EVENT_TIME_ZONE`.
+
 ## Zapomniane hasło
 
 Administrator tworzy link przyciskiem z kluczem w zakładce **Użytkownicy** i wysyła go tej osobie.
@@ -124,8 +149,8 @@ https://twoja-domena.example/api/integrations/google-calendar/callback
 ```
 
 Po połączeniu aplikacja synchronizuje bieżące i przyszłe propozycje danego użytkownika:
-otwarte głosowania są oznaczone jako oczekujące, wydarzenia utworzone (większością głosów albo
-przez administratora) są aktualizowane, a odwołane są usuwane z Kalendarza Google.
+otwarte głosowania są oznaczone jako oczekujące, każdy termin osobno. Gdy wydarzenie zostaje utworzone,
+w Kalendarzu Google zostaje tylko wybrany termin, a odwołane wydarzenia są z niego usuwane.
 
 ## Gdzie są dane?
 
@@ -181,4 +206,4 @@ Test E2E uruchamia lokalnie osobne procesy Uvicorn i Vite na portach 8001 oraz 4
 
 ## Uwaga produkcyjna
 
-Ustaw `SECRET_KEY` jako zmienną środowiskową. Uruchamiaj jeden proces backendu: synchronizacja z Google Calendar zakłada, że nie działa równolegle w kilku procesach.
+Ustaw `SECRET_KEY` jako zmienną środowiskową. Uruchamiaj jeden proces backendu: synchronizacja z Google Calendar, kończenie głosowań i wysyłanie powiadomień zakładają, że nie działają równolegle w kilku procesach.

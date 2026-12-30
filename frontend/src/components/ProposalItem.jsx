@@ -57,6 +57,9 @@ export default function ProposalItem({ proposal, opened, currentUser, api, save,
       </span>
     </div>
 
+    {canVote && hasSeveralDates && proposal.pending_voters.some((voter) => voter.id === currentUser.id) && (
+      <p className="proposal-vote-note">Zagłosuj na każdy termin.</p>
+    )}
     <div className="proposal-dates">
       {dates.map((date) => (
         <ProposalDate
