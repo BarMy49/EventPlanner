@@ -1,6 +1,8 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from itertools import islice
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Depends, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +18,11 @@ from .schemas import (
     BusySlotUpdate,
     BusySlotOut,
     CommonBusyOut,
+    ConflictOut,
+    ConflictQuery,
+    PlannerDateTime,
+    SuggestionQuery,
+    SuggestionsOut,
     ProposalClose,
     ProposalCreate,
     ProposalVoteCreate,
@@ -25,14 +32,15 @@ from .schemas import (
 )
 from .auth import hash_password, verify_password, create_access_token, get_current_user, set_password
 from .store import init_database, load_data, transaction, find_user_by_username
-from .config import cors_origins
+from .availability import find_conflicts, free_days, free_hours, occurrences
+from .config import cors_origins, event_time_zone
 from .group_routes import router as group_router
 from .groups import add_member, find_group, remove_from_all_groups, visible_user_ids
 from .password_routes import router as password_router
 from .helpers import (
     ensure_admin_user, user_public, is_admin, require_admin,
     ensure_unique_username, find_user_by_id, admin_count,
-    slot_public, resolve_target_user_id, proposal_visible_to_user, proposal_public,
+    slot_fields, slot_public, parse_time, resolve_target_user_id, proposal_visible_to_user, proposal_public,
     resolve_participant_user_ids, now_iso, find_proposal, close_proposal_if_all_voted,
     close_proposal_record, proposal_outcome, require_proposal_closer, require_proposal_manager
 )
@@ -45,6 +53,10 @@ from .google_calendar import (
 
 app = FastAPI(title="Event Planner API")
 google_calendar = GoogleCalendarService()
+
+# Enough for the year view, which also shows the days around the year.
+MAX_PERIOD_DAYS = 400
+MAX_SUGGESTIONS = 30
 
 app.add_middleware(
     CORSMiddleware,
@@ -321,16 +333,13 @@ def list_busy(current_user: dict = Depends(get_current_user)):
 
 @app.post("/busy", response_model=BusySlotOut)
 def create_busy(data: BusySlotCreate, current_user: dict = Depends(get_current_user)):
-    if data.end_time <= data.start_time:
-        raise HTTPException(status_code=400, detail="end_time must be after start_time")
-
+    fields = slot_fields(data)
     with transaction() as store:
         target_user_id = resolve_target_user_id(data.user_id, current_user, store, current_user["id"])
         slot = {
             "id": store["next_slot_id"],
             "user_id": target_user_id,
-            "start_time": data.start_time.isoformat(),
-            "end_time": data.end_time.isoformat(),
+            **fields,
         }
         store["next_slot_id"] += 1
         store["busy_slots"].append(slot)
@@ -341,9 +350,7 @@ def create_busy(data: BusySlotCreate, current_user: dict = Depends(get_current_u
 
 @app.put("/busy/{slot_id}", response_model=BusySlotOut)
 def update_busy(slot_id: int, data: BusySlotUpdate, current_user: dict = Depends(get_current_user)):
-    if data.end_time <= data.start_time:
-        raise HTTPException(status_code=400, detail="end_time must be after start_time")
-
+    fields = slot_fields(data)
     with transaction() as store:
         slot = next((s for s in store["busy_slots"] if s["id"] == slot_id), None)
         if not slot:
@@ -352,8 +359,7 @@ def update_busy(slot_id: int, data: BusySlotUpdate, current_user: dict = Depends
             raise HTTPException(status_code=403, detail="Only admins can manage other users' busy slots")
 
         slot["user_id"] = resolve_target_user_id(data.user_id, current_user, store, slot["user_id"])
-        slot["start_time"] = data.start_time.isoformat()
-        slot["end_time"] = data.end_time.isoformat()
+        slot.update(fields)
 
     users_by_id = {u["id"]: u for u in store["users"]}
     return slot_public(slot, users_by_id)
@@ -370,6 +376,71 @@ def delete_busy(slot_id: int, current_user: dict = Depends(get_current_user)):
 
         store["busy_slots"] = [s for s in store["busy_slots"] if s["id"] != slot_id]
     return {"deleted": True}
+
+
+@app.get("/busy/occurrences", response_model=list[BusySlotOut])
+def list_busy_occurrences(start: PlannerDateTime, end: PlannerDateTime, current_user: dict = Depends(get_current_user)):
+    """
+    Zwraca zajęte terminy z podanego okresu. Termin powtarzany pojawia się raz dla każdej daty,
+    zawsze z tym samym id.
+    """
+    if end - start > timedelta(days=MAX_PERIOD_DAYS):
+        raise HTTPException(status_code=400, detail=f"The period can have at most {MAX_PERIOD_DAYS} days")
+    store = load_data()
+    users_by_id = {u["id"]: u for u in store["users"]}
+    visible_ids = visible_user_ids(store, current_user)
+    dates = [
+        slot_public(slot, users_by_id).model_copy(update={"start_time": slot_start, "end_time": slot_end})
+        for slot in store["busy_slots"] if slot["user_id"] in visible_ids
+        for slot_start, slot_end in occurrences(slot, start, end)
+    ]
+    return sorted(dates, key=lambda slot: (slot.start_time, slot.id))
+
+
+@app.post("/availability/conflicts", response_model=list[ConflictOut])
+def list_conflicts(data: ConflictQuery, current_user: dict = Depends(get_current_user)):
+    """
+    Sprawdza, kto z uczestników i autor wydarzenia jest zajęty w podanym terminie.
+    """
+    if data.end_time <= data.start_time:
+        raise HTTPException(status_code=400, detail="end_time must be after start_time")
+    store = load_data()
+    users_by_id = {u["id"]: u for u in store["users"]}
+    user_ids = [current_user["id"], *resolve_participant_user_ids(store, data.participant_user_ids, current_user)]
+    return [
+        ConflictOut(
+            user_id=user_id,
+            username=users_by_id[user_id]["username"],
+            start_time=start,
+            end_time=end,
+            is_all_day=record["is_all_day"],
+            event_title=record["title"] if "title" in record and proposal_visible_to_user(record, current_user) else None,
+        )
+        for user_id, record, (start, end) in find_conflicts(store, user_ids, data.start_time, data.end_time)
+    ]
+
+
+@app.post("/availability/suggestions", response_model=SuggestionsOut)
+def suggest_dates(data: SuggestionQuery, current_user: dict = Depends(get_current_user)):
+    """
+    Podaje terminy, w których wszyscy uczestnicy i autor wydarzenia są wolni.
+    """
+    if data.last_day < data.first_day:
+        raise HTTPException(status_code=400, detail="last_day must not be before first_day")
+    if (data.last_day - data.first_day).days >= MAX_PERIOD_DAYS:
+        raise HTTPException(status_code=400, detail=f"The period can have at most {MAX_PERIOD_DAYS} days")
+    store = load_data()
+    user_ids = [current_user["id"], *resolve_participant_user_ids(store, data.participant_user_ids, current_user)]
+    zone = ZoneInfo(data.time_zone or event_time_zone())
+    if data.is_all_day:
+        found = free_days(store, user_ids, data.first_day, data.last_day, data.days, zone)
+    else:
+        found = free_hours(
+            store, user_ids, data.first_day, data.last_day, timedelta(minutes=data.minutes),
+            data.day_start, data.day_end, zone, datetime.now(timezone.utc),
+        )
+    dates = [dict(zip(("start_time", "end_time", "free_until"), item)) for item in islice(found, MAX_SUGGESTIONS + 1)]
+    return {"suggestions": dates[:MAX_SUGGESTIONS], "has_more": len(dates) > MAX_SUGGESTIONS}
 
 
 @app.get("/proposals", response_model=list[ProposalOut])
@@ -491,22 +562,28 @@ def common_busy(current_user: dict = Depends(get_current_user)):
     """
     Zwraca przedziały, w których przynajmniej jedna z widocznych osób jest zajęta.
     Łączy zachodzące na siebie sloty i dopisuje osoby, które w tym zakresie mają konflikt.
+    Terminy powtarzane uwzględnia do roku naprzód.
     """
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
     visible_ids = visible_user_ids(store, current_user)
-    slots = sorted((s for s in store["busy_slots"] if s["user_id"] in visible_ids), key=lambda s: s["start_time"])
-    if not slots:
-        return []
+    repeats_end = datetime.now(timezone.utc) + timedelta(days=365)
+    periods = []
+    for slot in store["busy_slots"]:
+        if slot["user_id"] not in visible_ids:
+            continue
+        slot_start = parse_time(slot["start_time"])
+        slot_end = repeats_end if slot["repeat"] else parse_time(slot["end_time"])
+        username = slot_public(slot, users_by_id).username
+        periods += [(start, end, username) for start, end in occurrences(slot, slot_start, slot_end)]
 
     merged = []
-    for raw_slot in slots:
-        slot = slot_public(raw_slot, users_by_id)
-        if not merged or slot.start_time > merged[-1]["end_time"]:
-            merged.append({"start_time": slot.start_time, "end_time": slot.end_time, "users": {slot.username}})
+    for start, end, username in sorted(periods):
+        if not merged or start > merged[-1]["end_time"]:
+            merged.append({"start_time": start, "end_time": end, "users": {username}})
         else:
-            merged[-1]["end_time"] = max(merged[-1]["end_time"], slot.end_time)
-            merged[-1]["users"].add(slot.username)
+            merged[-1]["end_time"] = max(merged[-1]["end_time"], end)
+            merged[-1]["users"].add(username)
 
     return [
         CommonBusyOut(start_time=m["start_time"], end_time=m["end_time"], users=sorted(m["users"]))

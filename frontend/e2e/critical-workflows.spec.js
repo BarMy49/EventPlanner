@@ -7,8 +7,8 @@ test('admin can log in, manage a busy period, and switch calendar views', async 
   await page.getByRole('button', { name: 'Zaloguj' }).click();
   await expect(page.getByText('Planowanie wydarzeń')).toBeVisible();
   const busyForm = page.locator('.slot-form');
-  await busyForm.getByLabel('Od').fill('2026-06-10');
-  await busyForm.getByLabel('Do').fill('2026-06-12');
+  await busyForm.getByLabel('Od', { exact: true }).fill('2026-06-10');
+  await busyForm.getByLabel('Do', { exact: true }).fill('2026-06-12');
   await page.getByRole('button', { name: 'Dodaj', exact: true }).click();
   await expect(page.getByText('10.06.2026 - 12.06.2026')).toBeVisible();
   await page.getByRole('button', { name: 'Rok' }).click();

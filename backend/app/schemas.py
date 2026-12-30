@@ -1,6 +1,22 @@
-from datetime import datetime
-from typing import Literal
-from pydantic import BaseModel, Field, field_validator
+from datetime import date, datetime, time, timezone
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
+
+def check_time_zone(name: str) -> str:
+    try:
+        ZoneInfo(name)
+    except (KeyError, ValueError, OSError):
+        raise ValueError("Unknown time zone")
+    return name
+
+# The limits catch typos such as the year 0026 and keep date calculations within Python's range.
+PlannerDate = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 1, 1))]
+PlannerDateTime = Annotated[AwareDatetime, Field(
+    ge=datetime(2000, 1, 1, tzinfo=timezone.utc), le=datetime(2100, 1, 1, tzinfo=timezone.utc),
+)]
+# An IANA name such as Europe/Warsaw. Without one, the server uses EVENT_TIME_ZONE.
+TimeZoneName = Annotated[str, AfterValidator(check_time_zone)]
 
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=80)
@@ -29,15 +45,20 @@ class UserAdminUpdate(BaseModel):
     password: str | None = Field(default=None, min_length=6, max_length=128)
     is_admin: bool | None = None
 
-class BusySlotCreate(BaseModel):
-    start_time: datetime
-    end_time: datetime
-    user_id: int | None = None
+BusyRepeat = Literal["weekdays", "weekly", "biweekly", "monthly"]
 
-class BusySlotUpdate(BaseModel):
-    start_time: datetime
-    end_time: datetime
+class BusySlotCreate(BaseModel):
+    start_time: PlannerDateTime
+    end_time: PlannerDateTime
     user_id: int | None = None
+    is_all_day: bool = True
+    repeat: BusyRepeat | None = None
+    # The last day on which a repeat can start. Without it, the slot repeats forever.
+    repeat_until: PlannerDate | None = None
+    time_zone: TimeZoneName | None = None
+
+class BusySlotUpdate(BusySlotCreate):
+    pass
 
 class BusySlotOut(BaseModel):
     id: int
@@ -45,6 +66,9 @@ class BusySlotOut(BaseModel):
     username: str
     start_time: datetime
     end_time: datetime
+    is_all_day: bool
+    repeat: BusyRepeat | None = None
+    repeat_until: date | None = None
 
 class CommonBusyOut(BaseModel):
     start_time: datetime
@@ -57,6 +81,43 @@ class ProposalCreate(BaseModel):
     end_time: datetime
     is_all_day: bool = True
     participant_user_ids: list[int] = Field(default_factory=list)
+
+class ConflictQuery(BaseModel):
+    participant_user_ids: list[int]
+    start_time: PlannerDateTime
+    end_time: PlannerDateTime
+
+class ConflictOut(BaseModel):
+    user_id: int
+    username: str
+    start_time: datetime
+    end_time: datetime
+    is_all_day: bool
+    # Set when the person has another event at that time and the current user can see it.
+    event_title: str | None = None
+
+class SuggestionQuery(BaseModel):
+    participant_user_ids: list[int]
+    first_day: PlannerDate
+    last_day: PlannerDate
+    is_all_day: bool = True
+    # The length of an all-day event.
+    days: int = Field(default=1, ge=1, le=60)
+    # The length of an event with set hours, and the hours it has to fit in.
+    minutes: int = Field(default=60, ge=15, le=24 * 60)
+    day_start: time = time(8)
+    day_end: time = time(22)
+    time_zone: TimeZoneName | None = None
+
+class SuggestionOut(BaseModel):
+    start_time: datetime
+    end_time: datetime
+    # For events with set hours: the end of the free period, so the event can also start later.
+    free_until: datetime | None = None
+
+class SuggestionsOut(BaseModel):
+    suggestions: list[SuggestionOut]
+    has_more: bool
 
 ProposalOutcome = Literal["created", "cancelled"]
 
