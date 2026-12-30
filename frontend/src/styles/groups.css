@@ -1,0 +1,36 @@
+/* Groups, invites and passwords. Side panels share the .side-card and .user-* rules in style.css. */
+.groups-card { min-height: 0; flex-direction: column; }
+.side-tabs .toggle { flex: 1 1 auto; gap: 6px; padding-inline: 6px; font-size: 13px; }
+
+.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; margin-bottom: 12px; border: 1px solid var(--primary); border-radius: 8px; background: var(--surface); }
+.notice p { flex: 1 1 260px; margin: 0; color: var(--text); }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.auth-card .notice { margin: 12px 0; }
+.auth-card label { font-weight: 800; }
+.auth-card .link { display: flex; }
+
+.group-form { margin-bottom: 14px; }
+.group-form label, .group-edit label { font-weight: 800; }
+.group-list { display: grid; gap: 10px; }
+.group-item { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft); }
+.group-edit { display: grid; gap: 4px; }
+.group-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.group-head b { min-width: 0; overflow-wrap: anywhere; }
+.group-members { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.group-members li { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 13px; font-weight: 800; }
+.group-members span { min-width: 0; overflow-wrap: anywhere; }
+.group-members small { color: var(--muted); font-size: 12px; }
+.group-members .link { min-height: 24px; padding: 0 2px; color: var(--muted); }
+.group-members .link:hover { color: var(--danger); }
+.group-add, .copy-link { display: flex; align-items: flex-end; gap: 8px; }
+.group-add select, .copy-link input { min-width: 0; margin: 0; }
+.group-add button, .copy-link button { flex: 0 0 auto; }
+.copy-link label { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 800; }
+.copy-link input { color: var(--muted); text-overflow: ellipsis; }
+.reset-link { display: grid; gap: 8px; }
+.reset-link p { margin: 0; }
+
+@media (max-width: 950px) {
+  .side-card.groups-card { display: none; }
+  .side-card.groups-card.mobile-active { display: flex; overflow: visible; }
+}
