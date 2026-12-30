@@ -57,6 +57,11 @@ class ProposalCreate(BaseModel):
     is_all_day: bool = True
     participant_user_ids: list[int] = Field(default_factory=list)
 
+ProposalOutcome = Literal["created", "cancelled"]
+
+class ProposalClose(BaseModel):
+    outcome: ProposalOutcome
+
 class ProposalVoteCreate(BaseModel):
     vote: Literal["yes", "no"]
 
@@ -76,6 +81,7 @@ class ProposalOut(BaseModel):
     end_time: datetime
     is_all_day: bool = True
     status: Literal["open", "closed"]
+    outcome: ProposalOutcome | None = None
     created_at: datetime
     closed_at: datetime | None = None
     participants: list[UserOut] = Field(default_factory=list)

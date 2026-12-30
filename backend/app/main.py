@@ -16,6 +16,7 @@ from .schemas import (
     BusySlotUpdate,
     BusySlotOut,
     CommonBusyOut,
+    ProposalClose,
     ProposalCreate,
     ProposalVoteCreate,
     ProposalOut,
@@ -30,7 +31,7 @@ from .helpers import (
     ensure_unique_username, find_user_by_id, admin_count,
     slot_public, resolve_target_user_id, proposal_visible_to_user, proposal_public,
     resolve_participant_user_ids, now_iso, find_proposal, close_proposal_if_all_voted,
-    close_proposal_record, require_proposal_closer, require_proposal_manager
+    close_proposal_record, proposal_outcome, require_proposal_closer, require_proposal_manager
 )
 from .calendar_sync import calendar_lock, remove_proposal_events, sync_proposal, user_calendar
 from .google_calendar import (
@@ -396,6 +397,7 @@ def create_proposal(data: ProposalCreate, current_user: dict = Depends(get_curre
             "participant_user_ids": participant_user_ids,
             "status": "open",
             "created_at": now_iso(),
+            "outcome": None,
             "closed_at": None,
             "votes": [],
         }
@@ -437,14 +439,26 @@ def vote_proposal(
 
 
 @app.post("/proposals/{proposal_id}/close", response_model=ProposalOut)
-def close_proposal(proposal_id: int, current_user: dict = Depends(get_current_user)):
+def close_proposal(
+    proposal_id: int,
+    data: ProposalClose | None = None,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Kończy głosowanie. Administrator może wybrać zakończenie (created albo cancelled);
+    bez wyboru decyduje większość oddanych głosów.
+    """
     with transaction() as store:
         proposal = find_proposal(store, proposal_id)
         require_proposal_closer(current_user)
+        outcome = data.outcome if data else None
+
+        if outcome and proposal.get("status") == "closed" and proposal_outcome(proposal) != outcome:
+            raise HTTPException(status_code=409, detail="Event proposal has already ended differently")
 
         was_open = proposal.get("status") != "closed"
         if was_open:
-            close_proposal_record(proposal)
+            close_proposal_record(proposal, outcome)
     if was_open:
         sync_proposal(google_calendar, proposal_id)
 

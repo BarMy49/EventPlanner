@@ -1,3 +1,5 @@
+from app import store
+
 from .conftest import auth, register
 
 
@@ -50,3 +52,61 @@ def test_proposal_permissions_and_admin_close(client, admin_headers):
     }, headers=admin_headers).json()
     assert client.post(f"/proposals/{proposal['id']}/close", headers=auth(client, "anna", "password1")).status_code == 403
     assert client.post(f"/proposals/{proposal['id']}/close", headers=admin_headers).json()["status"] == "closed"
+
+
+def create_trip(client, headers, *participants):
+    response = client.post("/proposals", json={
+        "title": "Trip", "start_time": "2026-04-10T00:00:00+00:00", "end_time": "2026-04-12T00:00:00+00:00",
+        "participant_user_ids": [user["id"] for user in participants],
+    }, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_admin_chooses_how_an_event_ends_regardless_of_votes(client, admin_headers):
+    anna = register(client, "anna")
+    bob = register(client, "bob")
+    carl = register(client, "carl")
+    anna_headers = auth(client, "anna", "password1")
+    bob_headers = auth(client, "bob", "password1")
+
+    for vote, outcome in (("no", "created"), ("yes", "cancelled")):
+        proposal = create_trip(client, anna_headers, bob, carl)
+        assert proposal["outcome"] is None
+        client.post(f"/proposals/{proposal['id']}/vote", json={"vote": vote}, headers=bob_headers)
+        url = f"/proposals/{proposal['id']}/close"
+        assert client.post(url, json={"outcome": outcome}, headers=anna_headers).status_code == 403
+        assert client.post(url, json={"outcome": "postponed"}, headers=admin_headers).status_code == 422
+
+        ended = client.post(url, json={"outcome": outcome}, headers=admin_headers).json()
+        assert (ended["status"], ended["outcome"], ended["can_close"]) == ("closed", outcome, False)
+        listed = next(item for item in client.get("/proposals", headers=bob_headers).json() if item["id"] == proposal["id"])
+        assert listed["outcome"] == outcome
+
+        other = "cancelled" if outcome == "created" else "created"
+        assert client.post(url, json={"outcome": outcome}, headers=admin_headers).status_code == 200
+        assert client.post(url, json={"outcome": other}, headers=admin_headers).status_code == 409
+
+
+def test_votes_decide_the_ending_when_admin_does_not_choose(client, admin_headers):
+    anna = register(client, "anna")
+    bob = register(client, "bob")
+    anna_headers = auth(client, "anna", "password1")
+
+    accepted = create_trip(client, admin_headers, anna, bob)
+    client.post(f"/proposals/{accepted['id']}/vote", json={"vote": "yes"}, headers=anna_headers)
+    assert client.post(f"/proposals/{accepted['id']}/close", headers=admin_headers).json()["outcome"] == "created"
+
+    without_votes = create_trip(client, admin_headers, anna, bob)
+    assert client.post(f"/proposals/{without_votes['id']}/close", headers=admin_headers).json()["outcome"] == "cancelled"
+
+
+def test_events_closed_before_endings_existed_keep_their_result(client, admin_headers):
+    anna = register(client, "anna")
+    proposal = create_trip(client, admin_headers, anna)
+    client.post(f"/proposals/{proposal['id']}/vote", json={"vote": "yes"}, headers=auth(client, "anna", "password1"))
+
+    with store.transaction() as data:
+        data["proposals"][0]["outcome"] = None
+
+    assert client.get("/proposals", headers=admin_headers).json()[0]["outcome"] == "created"

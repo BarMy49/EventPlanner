@@ -83,6 +83,7 @@ def test_first_start_imports_the_old_data_file(data_file):
         assert (gory["title"], gory["status"], gory["is_all_day"], gory["my_vote"]) == ("Góry", "closed", True, "yes")
         assert [p["id"] for p in gory["participants"]] == [5, 2]
         assert gory["results"]["yes_count"] == gory["results"]["no_count"] == 1
+        assert (kino["outcome"], gory["outcome"]) == (None, "cancelled")
 
         # Deleted records keep their IDs, so a new record never takes over an old one's.
         assert register(client, "new")["id"] == 6

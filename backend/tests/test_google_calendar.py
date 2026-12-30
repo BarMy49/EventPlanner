@@ -152,6 +152,25 @@ def test_calendar_lifecycle_reuses_event_id_and_deletes_rejected_event(monkeypat
     assert "44" not in user["google_calendar"]["event_links"]
 
 
+def test_calendar_follows_the_ending_chosen_by_an_admin(monkeypatch):
+    configure_calendar(monkeypatch)
+    service = GoogleCalendarService()
+    api = FakeCalendarApi()
+    monkeypatch.setattr(service, "_calendar_api", lambda user: api)
+    links = {"44": {"event_id": "google-44", "state": "pending"}}
+    user = {"id": 1, "google_calendar": {"refresh_token": "encrypted", "event_links": links}}
+    store = {"users": [user]}
+
+    created = {**future_proposal([{"user_id": 2, "vote": "no"}], status="closed"), "outcome": "created"}
+    service.sync_connected_users_for_proposal(store, created)
+    assert api.events_api.patched[0]["body"]["summary"] == "Potwierdzone: Weekend"
+
+    cancelled = {**future_proposal([{"user_id": 2, "vote": "yes"}], status="closed"), "outcome": "cancelled"}
+    service.sync_connected_users_for_proposal(store, cancelled)
+    assert api.events_api.deleted[0]["eventId"] == "google-44"
+    assert user["google_calendar"]["event_links"] == {}
+
+
 def test_disconnect_removes_future_google_events(monkeypatch):
     configure_calendar(monkeypatch)
     service = GoogleCalendarService()

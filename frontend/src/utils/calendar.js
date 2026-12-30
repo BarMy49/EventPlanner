@@ -100,11 +100,17 @@ export function proposalCalendarStatus(proposal) {
     return 'pending';
   }
 
-  if (proposal.status === 'closed' && proposal.results?.yes_count > proposal.results?.no_count) {
+  if (proposal.outcome === 'created') {
     return 'accepted';
   }
 
   return null;
+}
+
+export function proposalStatusLabel(proposal) {
+  if (proposal.outcome === 'created') return 'Utworzone';
+  if (proposal.outcome === 'cancelled') return 'Odwołane';
+  return 'Głosowanie';
 }
 
 export function getProposalsForDate(proposals, date) {
