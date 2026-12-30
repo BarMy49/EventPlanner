@@ -18,6 +18,24 @@ services:
       EVENT_TIME_ZONE: ${EVENT_TIME_ZONE:-Europe/Warsaw}
     volumes:
       - backend-data:/data
+    restart: unless-stopped
+
+  # Copies the database to the host once a day. See "Kopie zapasowe" in README.md.
+  backup:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.backup", "daily"]
+    init: true
+    depends_on:
+      - backend
+    environment:
+      DATABASE_FILE: /data/event_planner.db
+      BACKUP_DIR: /backups
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - backend-data:/data
+      - ${BACKUP_DIR:-./backups}:/backups
+    restart: unless-stopped
 
   frontend:
     build:

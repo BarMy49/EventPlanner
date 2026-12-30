@@ -16,7 +16,9 @@ FROM nginx:1.27-alpine
 RUN apk add --no-cache certbot gettext \
     && mkdir -p /var/www/certbot
 
-COPY nginx.http.conf.template nginx.https.conf.template /etc/nginx/templates/
+COPY nginx.http.conf.template nginx.https.conf.template nginx.local.conf.template /etc/nginx/templates/
+COPY nginx.common.conf /etc/nginx/conf.d/common.conf
+COPY nginx.app.conf /etc/nginx/app.conf
 COPY docker-entrypoint.sh /usr/local/bin/event-planner-entrypoint
 RUN chmod +x /usr/local/bin/event-planner-entrypoint
 COPY --from=build /app/dist /usr/share/nginx/html
