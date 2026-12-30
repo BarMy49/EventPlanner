@@ -33,6 +33,9 @@ def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
                     normalized_links[str(proposal_id)] = link
             calendar["event_links"] = normalized_links
 
+    for slot in data["busy_slots"]:
+        slot.setdefault("is_all_day", True)
+
     for proposal in data["proposals"]:
         proposal.setdefault("status", "open")
         proposal.setdefault("is_all_day", True)

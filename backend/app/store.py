@@ -85,10 +85,17 @@ MIGRATIONS = [
         )""",
         "CREATE TABLE data_file_import (sha256 TEXT NOT NULL, imported_at TEXT NOT NULL)",
     ],
+    [
+        # Until now, people could only pick whole days.
+        "ALTER TABLE busy_slots ADD COLUMN is_all_day INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE busy_slots ADD COLUMN repeat TEXT",
+        "ALTER TABLE busy_slots ADD COLUMN repeat_until TEXT",
+        "ALTER TABLE busy_slots ADD COLUMN time_zone TEXT",
+    ],
 ]
 
 COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id")
-SLOT_COLUMNS = ("user_id", "start_time", "end_time")
+SLOT_COLUMNS = ("user_id", "start_time", "end_time", "is_all_day", "repeat", "repeat_until", "time_zone")
 PROPOSAL_COLUMNS = (
     "creator_user_id", "title", "start_time", "end_time", "is_all_day", "status", "outcome", "created_at", "closed_at",
 )
@@ -205,7 +212,10 @@ def _read(conn: sqlite3.Connection) -> dict[str, Any]:
         links = users[row["user_id"]]["google_calendar"]["event_links"]
         links[str(row["proposal_id"])] = {key: row[key] for key in LINK_COLUMNS}
 
-    slots = [dict(row) for row in conn.execute("SELECT * FROM busy_slots ORDER BY id")]
+    slots = [
+        {**dict(row), "is_all_day": bool(row["is_all_day"])}
+        for row in conn.execute("SELECT * FROM busy_slots ORDER BY id")
+    ]
 
     proposals = {}
     for row in conn.execute("SELECT * FROM proposals ORDER BY id"):
