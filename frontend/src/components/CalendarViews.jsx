@@ -14,6 +14,7 @@ import {
   getProposalsForDate,
   getUsersForDate,
   isSameDay,
+  proposalStatusLabel,
   startOfDay,
 } from '../utils/calendar.js';
 
@@ -165,7 +166,7 @@ export function EventsCalendar({ visibleDate, slots, proposals }) {
               return (
                 <article className={`calendar-event ${item.status}`} key={item.id}>
                   <span className={`event-kind ${item.status}`}>
-                    {item.status === 'accepted' ? 'Zaakceptowane' : 'Głosowanie'}
+                    {proposalStatusLabel(item.proposal)}
                   </span>
                   <div className="event-details">
                     <b>{item.proposal.title}</b>

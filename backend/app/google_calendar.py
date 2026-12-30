@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from cryptography.fernet import Fernet, InvalidToken
 
 from .config import GoogleCalendarConfig, google_calendar_config
+from .helpers import proposal_outcome
 
 
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
@@ -163,8 +164,7 @@ class GoogleCalendarService:
     def _proposal_state(self, proposal: dict) -> str | None:
         if proposal.get("status") == "open":
             return "pending"
-        results = proposal_results(proposal)
-        if proposal.get("status") == "closed" and results["yes_count"] > results["no_count"]:
+        if proposal_outcome(proposal) == "created":
             return "confirmed"
         return None
 
@@ -339,11 +339,3 @@ class GoogleCalendarService:
             "last_sync_at": calendar.get("last_sync_at"),
             "last_error": calendar.get("last_error"),
         }
-
-
-def proposal_results(proposal: dict) -> dict[str, int]:
-    participant_ids = set(proposal.get("participant_user_ids", []))
-    votes = [vote for vote in proposal.get("votes", []) if vote.get("user_id") in participant_ids]
-    yes_count = sum(1 for vote in votes if vote.get("vote") == "yes")
-    no_count = sum(1 for vote in votes if vote.get("vote") == "no")
-    return {"yes_count": yes_count, "no_count": no_count}

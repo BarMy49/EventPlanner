@@ -10,6 +10,7 @@ MVP aplikacji do planowania eventów.
 - Kalendarz pokazuje wspólne zajęte terminy
 - Użytkownicy tworzą propozycje dat spotkań/wyjazdów i głosują za albo przeciw
 - Administrator może dodawać, edytować i usuwać terminy wszystkich użytkowników
+- Administrator może zakończyć głosowanie w dowolnym momencie, tworząc albo odwołując wydarzenie, niezależnie od oddanych głosów
 - Administrator może tworzyć, edytować i usuwać konta użytkowników
 - Wszyscy zalogowani widzą listę użytkowników
 
@@ -99,8 +100,8 @@ https://twoja-domena.example/api/integrations/google-calendar/callback
 ```
 
 Po połączeniu aplikacja synchronizuje bieżące i przyszłe propozycje danego użytkownika:
-otwarte głosowania są oznaczone jako oczekujące, zatwierdzone większością są aktualizowane,
-a odrzucone propozycje są usuwane z Kalendarza Google.
+otwarte głosowania są oznaczone jako oczekujące, wydarzenia utworzone (większością głosów albo
+przez administratora) są aktualizowane, a odwołane są usuwane z Kalendarza Google.
 
 ## Gdzie są dane?
 

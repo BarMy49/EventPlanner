@@ -68,6 +68,15 @@ def proposal_results(proposal: dict) -> dict:
         "no_percent": round((no_count / total_votes) * 100, 1) if total_votes else 0,
     }
 
+def proposal_outcome(proposal: dict) -> str | None:
+    """How a closed proposal ended: the admin's choice if there is one, otherwise the majority of votes."""
+    if proposal.get("status") != "closed":
+        return None
+    if proposal.get("outcome"):
+        return proposal["outcome"]
+    results = proposal_results(proposal)
+    return "created" if results["yes_count"] > results["no_count"] else "cancelled"
+
 def proposal_participants(proposal: dict, users_by_id: dict[int, dict]) -> list[UserOut]:
     participants = []
     for user_id in proposal.get("participant_user_ids", []):
@@ -83,8 +92,9 @@ def proposal_visible_to_user(proposal: dict, current_user: dict) -> bool:
         or current_user["id"] in proposal.get("participant_user_ids", [])
     )
 
-def close_proposal_record(proposal: dict) -> None:
+def close_proposal_record(proposal: dict, outcome: str | None = None) -> None:
     proposal["status"] = "closed"
+    proposal["outcome"] = outcome
     proposal["closed_at"] = now_iso()
 
 def close_proposal_if_all_voted(proposal: dict) -> None:
@@ -141,6 +151,7 @@ def proposal_public(proposal: dict, users_by_id: dict[int, dict], current_user: 
         end_time=datetime.fromisoformat(proposal["end_time"]),
         is_all_day=proposal.get("is_all_day", True),
         status=status_value,
+        outcome=proposal_outcome(proposal),
         created_at=datetime.fromisoformat(proposal["created_at"]),
         closed_at=datetime.fromisoformat(proposal["closed_at"]) if proposal.get("closed_at") else None,
         participants=proposal_participants(proposal, users_by_id),

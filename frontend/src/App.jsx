@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  CalendarCheck,
   CalendarDays,
   CalendarRange,
+  CalendarX,
   Check,
   ChevronLeft,
   ChevronRight,
   List,
-  LockKeyhole,
   Pencil,
   LogOut,
   Plus,
@@ -32,6 +33,7 @@ import {
   formatProposalDateRange,
   getSlotEndInputValue,
   getSlotStartInputValue,
+  proposalStatusLabel,
   startOfDay,
   toDateInputValue,
   updateRangeEnd,
@@ -261,12 +263,13 @@ function App() {
     }
   }
 
-  async function closeProposal(id) {
+  async function endProposal(id, outcome) {
     setMessage('');
     try {
       await api(`/proposals/${id}/close`, {
         method: 'POST',
-        headers: authHeaders(token),
+        headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+        body: JSON.stringify({ outcome }),
       });
       await loadData();
     } catch (err) {
@@ -698,8 +701,8 @@ function App() {
                   <small>Autor: {proposal.creator_username}</small>
                   <small>Uczestnicy: {formatProposalParticipants(proposal)}</small>
                 </div>
-                <span className={`status-pill ${proposal.status}`}>
-                  {proposal.status === 'closed' ? 'Zamknięte' : 'Głosowanie'}
+                <span className={`status-pill ${proposal.outcome || proposal.status}`}>
+                  {proposalStatusLabel(proposal)}
                 </span>
               </div>
 
@@ -744,9 +747,23 @@ function App() {
               {proposal.can_manage && (
                 <div className="proposal-actions">
                   {proposal.can_close && (
-                    <button type="button" className="secondary" onClick={() => closeProposal(proposal.id)}>
-                      <LockKeyhole size={16}/> Zamknij
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => endProposal(proposal.id, 'created')}
+                        title="Zakończ głosowanie i utwórz wydarzenie"
+                      >
+                        <CalendarCheck size={16}/> Utwórz
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => endProposal(proposal.id, 'cancelled')}
+                        title="Zakończ głosowanie i odwołaj wydarzenie"
+                      >
+                        <CalendarX size={16}/> Odwołaj
+                      </button>
+                    </>
                   )}
                   <button type="button" className="icon action-icon" onClick={() => deleteProposal(proposal.id)} title="Usuń wydarzenie">
                     <Trash2 size={16}/>
