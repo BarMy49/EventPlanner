@@ -50,40 +50,50 @@ Frontend działa na:
 http://localhost
 ```
 
-## Uruchomienie w Dockerze
+## Uruchomienie w Dockerze na własnym komputerze
+
+Nie potrzebujesz domeny, certyfikatu ani pliku `.env`:
+
+```bash
+docker compose -f docker-compose.local.yml up --build
+```
+
+- Aplikacja: http://localhost:8080
+- Swagger: http://localhost:8000/docs
+- Konto administratora: `admin` / `admin123`
+
+Te hasła są publiczne, dlatego oba porty są dostępne tylko z tego komputera. Nie używaj tego pliku na serwerze.
+Dane są w osobnym wolumenie. Usuniesz je poleceniem `docker compose -f docker-compose.local.yml down -v`.
+
+## Uruchomienie na serwerze
 
 Skopiuj `.env.example` do `.env` i ustaw wszystkie wartości w tym pliku. `.env` jest jedynym miejscem konfiguracji wdrożenia i nie jest śledzony przez Git; `docker-compose.yml` tylko przekazuje te wartości do kontenerów.
 
-DNS domeny musi wskazywać ten serwer, a porty TCP `80` i `443` muszą być dostępne publicznie. Pierwsze uruchomienie pobierze certyfikat Let's Encrypt, a kontener będzie go odnawiał automatycznie.
+DNS domeny musi wskazywać ten serwer, a porty TCP `80` i `443` muszą być dostępne publicznie.
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-Frontend działa na:
+Aplikacja działa pod adresem `https://twoja-domena.example`, a API pod `https://twoja-domena.example/api/`.
+Backend nie ma własnego publicznego portu. Kontenery uruchamiają się same po awarii i po restarcie serwera.
 
-```text
-http://localhost
-```
+### Certyfikat HTTPS
 
-API działa na:
+Pierwsze uruchomienie pobiera certyfikat Let's Encrypt, a kontener `frontend` sam go odnawia. Do czasu
+otrzymania certyfikatu strona pokazuje tylko komunikat o oczekiwaniu.
 
-```text
-http://localhost:8000
-```
-
-Przy pustym wolumenie Docker utworzy konto administratora:
-
-```text
-login: admin
-hasło: admin123
-```
-
-Możesz zmienić dane admina i sekret JWT przez zmienne środowiskowe:
+Jeśli Let's Encrypt odmówi, na przykład przez błąd w DNS, kontener czeka godzinę, potem 2, 4 i najwyżej 8 godzin
+między próbami, żeby nie przekroczyć limitu 5 nieudanych prób na godzinę. Przyczynę pokaże
+`docker compose logs frontend`. Po jej usunięciu ponów próbę od razu:
 
 ```bash
-ADMIN_USERNAME=admin ADMIN_PASSWORD=strong-password SECRET_KEY=change-me docker compose up --build
+docker compose restart frontend
 ```
+
+Przeglądarki zapamiętują na rok, że domena działa tylko przez HTTPS (nagłówek HSTS).
+
+### Konto administratora
 
 `docker-compose.yml` przekazuje `ADMIN_USERNAME` i `ADMIN_PASSWORD` do backendu.
 Backend czyta je przy starcie i tworzy albo aktualizuje konto administratora o tej nazwie.
@@ -114,6 +124,31 @@ backend/event_planner.db
 W Dockerze baza jest w wolumenie `backend-data`, jako `/data/event_planner.db`.
 
 Żeby zresetować użytkowników i terminy, zatrzymaj backend i usuń bazę oraz plik `data.json`, jeśli istnieje.
+
+### Kopie zapasowe
+
+Na serwerze kontener `backup` raz dziennie zapisuje kopię bazy w folderze `backups/` obok `docker-compose.yml`
+i zostawia 14 ostatnich. Folder i liczbę kopii zmienisz w `.env` przez `BACKUP_DIR` i `BACKUP_KEEP`.
+
+Kopia od razu, na przykład przed aktualizacją:
+
+```bash
+docker compose run --rm backup python -m app.backup now
+```
+
+Przywrócenie kopii:
+
+```bash
+docker compose stop backend
+docker compose run --rm --no-deps backup python -m app.backup restore event_planner-20270101-120000.db
+docker compose start backend
+```
+
+Zastąpiona baza zostaje w wolumenie jako `before-restore-....db`.
+
+- Kopie leżą na tym samym serwerze. Regularnie przenoś je w inne miejsce, inaczej przepadną razem z dyskiem.
+- Zachowaj też `.env`. Bez `GOOGLE_TOKEN_ENCRYPTION_KEY` każdy musi na nowo połączyć Google Calendar.
+- Kopie zawierają hasła w postaci skrótów i dane wszystkich osób. Może je czytać tylko root.
 
 ### Aktualizacja ze starszej wersji (`data.json`)
 
@@ -149,9 +184,12 @@ Testy frontendu:
 cd frontend
 npm install
 npm test
-npx playwright install
-PYTHON=../.venv/Scripts/python.exe npm run test:e2e
+npx playwright install chromium
+PYTHON=../backend/.venv/bin/python npm run test:e2e   # Windows: ../backend/.venv/Scripts/python.exe
 ```
+
+GitHub uruchamia wszystkie testy dla każdego pull requesta i po każdej zmianie na `master`. Sprawdza też, czy
+obrazy Dockera się budują i czy aplikacja w nich działa.
 
 Test E2E uruchamia lokalnie osobne procesy Uvicorn i Vite na portach 8001 oraz 4173. Nie wymaga Dockera ani nie używa danych aplikacji.
 

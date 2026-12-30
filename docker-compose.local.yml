@@ -1,0 +1,40 @@
+# Runs the whole app on your own computer: no domain, certificate or .env needed.
+#
+#   docker compose -f docker-compose.local.yml up --build
+#
+# App: http://localhost:8080   API docs: http://localhost:8000/docs   Login: admin / admin123
+#
+# The secrets below are public. Every port is open to this computer only, so keep it that way.
+name: event-planner-local
+
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      SECRET_KEY: local-only-not-a-secret
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: admin123
+      DATABASE_FILE: /data/event_planner.db
+      CORS_ORIGINS: http://localhost:8080
+      APP_PUBLIC_URL: http://localhost:8080
+      EVENT_TIME_ZONE: Europe/Warsaw
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - backend-data:/data
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: /api
+    depends_on:
+      - backend
+    environment:
+      LOCAL_HTTP: "true"
+    ports:
+      - "127.0.0.1:8080:80"
+
+volumes:
+  backend-data:
