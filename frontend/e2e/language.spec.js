@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { newInviteCode } from './helpers.js';
 
 test('a person switches to English and keeps it on another device', async ({ page, browser }) => {
   await page.goto('/');
@@ -11,8 +12,10 @@ test('a person switches to English and keeps it on another device', async ({ pag
   await page.getByPlaceholder('Password').fill('password1');
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByText('Wrong username or password.')).toBeVisible();
-  await page.getByRole('button', { name: 'Sign up' }).click();
+  await expect(page.getByText('No account yet? Ask for an invite link to a group.')).toBeVisible();
+  await page.goto(`/#invite=${await newInviteCode()}`);
   await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByRole('heading', { name: 'Event planning' })).toBeVisible();
 
   const form = page.locator('.slot-form');

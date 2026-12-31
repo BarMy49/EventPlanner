@@ -9,7 +9,7 @@ async function post(path, options) {
 }
 
 // Makes a new group as the admin.
-async function newInviteCode() {
+export async function newInviteCode() {
   const login = await post('/auth/login', { body: new URLSearchParams({ username: 'admin', password: 'admin123' }) });
   const group = await post('/groups', {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login.access_token}` },

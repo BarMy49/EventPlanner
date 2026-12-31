@@ -292,4 +292,4 @@ Test E2E uruchamia lokalnie osobne procesy Uvicorn i Vite na portach 8001 oraz 4
 
 ## Uwaga produkcyjna
 
-Uruchamiaj jeden proces backendu: synchronizacja z Google Calendar, kończenie głosowań wysyłanie powiadomień i limity logowania zakładają, że nie działają równolegle w kilku procesach.
+Uruchamiaj jeden proces backendu: synchronizacja z Google Calendar, kończenie głosowań, wysyłanie powiadomień i limity logowania zakładają, że nie działają równolegle w kilku procesach.
