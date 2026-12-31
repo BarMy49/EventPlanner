@@ -15,8 +15,8 @@ async function register(browser, name) {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/');
   await page.getByRole('button', { name: 'Zarejestruj się' }).click();
-  await page.getByPlaceholder('Nazwa użytkownika').first().fill(name);
-  await page.getByPlaceholder('Hasło').fill(PASSWORD);
+  await page.getByLabel('Nazwa użytkownika').first().fill(name);
+  await page.getByLabel('Hasło').fill(PASSWORD);
   await page.getByRole('button', { name: 'Utwórz konto' }).click();
   await expect(page.getByRole('button', { name: 'Wyloguj' })).toBeVisible();
   return page;

@@ -5,13 +5,21 @@ const tab = (page, name) => page.locator('.side-tabs').getByRole('button', { nam
 
 async function logIn(page, username, password) {
   await page.goto('/');
-  await page.getByPlaceholder('Nazwa użytkownika').fill(username);
-  await page.getByPlaceholder('Hasło').fill(password);
+  await page.getByLabel('Nazwa użytkownika').fill(username);
+  await page.getByLabel('Hasło').fill(password);
   await page.getByRole('button', { name: 'Zaloguj' }).click();
   await expect(page.getByRole('button', { name: 'Wyloguj' })).toBeVisible();
 }
 
+// Agrees to every question that the browser shows, and collects them.
+function answerQuestions(page) {
+  const questions = [];
+  page.on('dialog', (dialog) => { questions.push(dialog.message()); dialog.accept(); });
+  return questions;
+}
+
 test('admin can add, edit and delete a user', async ({ page }) => {
+  const questions = answerQuestions(page);
   await logIn(page, 'admin', 'admin123');
   await tab(page, 'Użytkownicy');
   const form = page.locator('.user-form');
@@ -34,14 +42,17 @@ test('admin can add, edit and delete a user', async ({ page }) => {
   await tab(page, 'Użytkownicy');
   await page.locator('.user-item', { hasText: 'zenon' }).getByTitle('Usuń użytkownika').click();
   await expect(page.locator('.user-item', { hasText: 'zenon' })).toHaveCount(0);
+  expect(questions).toEqual([expect.stringContaining('Usunąć użytkownika zenon?')]);
 });
 
 test('a busy date can be edited and deleted', async ({ page }) => {
+  const questions = answerQuestions(page);
   await logIn(page, 'admin', 'admin123');
   const form = page.locator('.slot-form');
   await form.getByLabel('Od', { exact: true }).fill('2027-09-10');
   await form.getByLabel('Do', { exact: true }).fill('2027-09-12');
-  await form.getByRole('button', { name: 'Dodaj', exact: true }).click();
+  // A double click adds it once.
+  await form.getByRole('button', { name: 'Dodaj', exact: true }).dblclick();
 
   await page.locator('.slot-item', { hasText: '10.09.2027 - 12.09.2027' }).getByTitle('Edytuj wpis').click();
   const edit = page.locator('.slot-edit');
@@ -51,4 +62,5 @@ test('a busy date can be edited and deleted', async ({ page }) => {
   const changed = page.locator('.slot-item', { hasText: '10.09.2027 - 15.09.2027' });
   await changed.getByTitle('Usuń wpis').click();
   await expect(changed).toHaveCount(0);
+  expect(questions).toEqual(['Usunąć zajęty termin: admin, 10.09.2027 - 15.09.2027?']);
 });

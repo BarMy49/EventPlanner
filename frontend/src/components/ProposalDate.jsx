@@ -1,4 +1,5 @@
 import { Check, X } from 'lucide-react';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import { t } from '../i18n.js';
 
 function ResultRow({ kind, label, count, percent }) {
@@ -12,6 +13,7 @@ function ResultRow({ kind, label, count, percent }) {
 // Voting on one date of an event, and its results. `label` is null if the event has only one date.
 export default function ProposalDate({ date, label, isChosen, canVote, onVote }) {
   const { my_vote: myVote, results } = date;
+  const [isVoting, voteOnce] = useOneAtATime(onVote);
   if (!label && !canVote && !results) return null;
 
   return <div className={`proposal-date ${label ? 'listed' : ''} ${label && isChosen ? 'chosen' : ''}`} role="group" aria-label={label}>
@@ -25,10 +27,10 @@ export default function ProposalDate({ date, label, isChosen, canVote, onVote })
     {canVote && myVote && !label && <p className="proposal-vote-note">{t(myVote === 'yes' ? 'votes.votedYes' : 'votes.votedNo')}</p>}
     {canVote && (
       <div className="proposal-votes">
-        <button type="button" className={myVote === 'yes' ? 'vote-yes active' : `vote-yes ${label ? 'secondary' : ''}`} onClick={() => onVote('yes')} aria-pressed={myVote === 'yes'}>
+        <button type="button" className={myVote === 'yes' ? 'vote-yes active' : `vote-yes ${label ? 'secondary' : ''}`} onClick={() => voteOnce('yes')} aria-disabled={isVoting} aria-pressed={myVote === 'yes'}>
           <Check size={16}/> {t('votes.yes')}
         </button>
-        <button type="button" className={myVote === 'no' ? 'secondary vote-no active' : 'secondary vote-no'} onClick={() => onVote('no')} aria-pressed={myVote === 'no'}>
+        <button type="button" className={myVote === 'no' ? 'secondary vote-no active' : 'secondary vote-no'} onClick={() => voteOnce('no')} aria-disabled={isVoting} aria-pressed={myVote === 'no'}>
           <X size={16}/> {t('votes.no')}
         </button>
       </div>

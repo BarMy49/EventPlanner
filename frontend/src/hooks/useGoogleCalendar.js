@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { t } from '../i18n.js';
 
-const RESULT_KEYS = {
-  connected: 'googleCalendar.connected',
-  'sync-error': 'googleCalendar.connectedNotSynced',
-  cancelled: 'googleCalendar.connectionCancelled',
-  error: 'googleCalendar.connectionFailed',
+// The key of the text and the kind of message for each result.
+const RESULT_MESSAGES = {
+  connected: ['googleCalendar.connected', 'success'],
+  'sync-error': ['googleCalendar.connectedNotSynced', 'error'],
+  cancelled: ['googleCalendar.connectionCancelled', 'info'],
+  error: ['googleCalendar.connectionFailed', 'error'],
 };
 
 export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
@@ -15,7 +16,8 @@ export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
   useEffect(() => {
     const result = new URLSearchParams(window.location.search).get('googleCalendar');
     if (!result) return;
-    setMessage(t(RESULT_KEYS[result] || 'googleCalendar.unknownResult'));
+    const [key, kind] = RESULT_MESSAGES[result] || ['googleCalendar.unknownResult', 'error'];
+    setMessage(t(key), kind);
     window.history.replaceState({}, '', window.location.pathname);
   }, []);
 
@@ -37,7 +39,8 @@ export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
     try {
       const data = await api('/integrations/google-calendar/sync', { method: 'POST' });
       setCalendarConnection(data);
-      setMessage(data.last_error || t('googleCalendar.synced'));
+      if (data.last_error) setMessage(data.last_error);
+      else setMessage(t('googleCalendar.synced'), 'success');
     } catch (err) {
       setMessage(err.message);
     } finally {
@@ -54,7 +57,7 @@ export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
     try {
       const data = await api('/integrations/google-calendar/connection', { method: 'DELETE' });
       setCalendarConnection(data);
-      setMessage(t('googleCalendar.disconnected'));
+      setMessage(t('googleCalendar.disconnected'), 'success');
     } catch (err) {
       setMessage(err.message);
     } finally {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import { t } from '../i18n.js';
 
 export default function UserForm({ groups, api, save }) {
@@ -7,6 +8,7 @@ export default function UserForm({ groups, api, save }) {
   const [password, setPassword] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [chosenGroupId, setChosenGroupId] = useState(null);
+  const [isSaving, saveOnce] = useOneAtATime(save);
   // Until something is chosen, new people join the oldest group.
   const groupId = chosenGroupId ?? String(groups[0]?.id ?? '');
 
@@ -18,7 +20,7 @@ export default function UserForm({ groups, api, save }) {
 
   function createUser(e) {
     e.preventDefault();
-    save(() => api('/users', {
+    saveOnce(() => api('/users', {
       method: 'POST',
       json: { username: username.trim(), password, is_admin: isAdmin, group_id: groupId ? Number(groupId) : null },
     }), resetForm);
@@ -59,6 +61,6 @@ export default function UserForm({ groups, api, save }) {
       <input type="checkbox" checked={isAdmin} onChange={e => setIsAdmin(e.target.checked)} />
       {t('common.admin')}
     </label>
-    <button><Plus size={18}/> {t('users.add')}</button>
+    <button aria-disabled={isSaving}><Plus size={18}/> {t('users.add')}</button>
   </form>;
 }

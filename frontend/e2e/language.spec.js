@@ -7,8 +7,8 @@ test('a person switches to English and keeps it on another device', async ({ pag
   await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
-  await page.getByPlaceholder('Username').fill('emily');
-  await page.getByPlaceholder('Password').fill('password1');
+  await page.getByLabel('Username').fill('emily');
+  await page.getByLabel('Password').fill('password1');
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByText('Wrong username or password.')).toBeVisible();
   await page.getByRole('button', { name: 'Sign up' }).click();
@@ -22,14 +22,14 @@ test('a person switches to English and keeps it on another device', async ({ pag
   await form.getByRole('button', { name: 'Add' }).click();
   await expect(page.locator('.slot-item')).toContainText('01/03/2027');
   await expect(page.locator('.slot-item')).toContainText('Repeats every week (Monday)');
-  await page.getByRole('button', { name: 'Year view' }).click();
+  await page.getByRole('button', { name: 'Year', exact: true }).click();
   await expect(page.getByRole('button', { name: 'January' })).toBeVisible();
 
   // Another device starts in Polish and follows the account after the login.
   const phone = await (await browser.newContext()).newPage();
   await phone.goto('/');
-  await phone.getByPlaceholder('Nazwa użytkownika').fill('emily');
-  await phone.getByPlaceholder('Hasło').fill('password1');
+  await phone.getByLabel('Nazwa użytkownika').fill('emily');
+  await phone.getByLabel('Hasło').fill('password1');
   await phone.getByRole('button', { name: 'Zaloguj' }).click();
   await expect(phone.getByRole('button', { name: 'Log out' })).toBeVisible();
   await phone.getByRole('combobox', { name: 'Language' }).selectOption('Polski');

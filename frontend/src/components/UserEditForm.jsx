@@ -1,21 +1,24 @@
 import { useState } from 'react';
 import { Save, X } from 'lucide-react';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import { t } from '../i18n.js';
 
 export default function UserEditForm({ user, api, save, onClose }) {
   const [username, setUsername] = useState(user.username);
   const [password, setPassword] = useState('');
   const [isAdmin, setIsAdmin] = useState(Boolean(user.is_admin));
+  const [isSaving, saveOnce] = useOneAtATime(save);
 
-  function updateUser() {
-    save(() => {
+  function updateUser(event) {
+    event.preventDefault();
+    saveOnce(() => {
       const json = { username: username.trim(), is_admin: isAdmin };
       if (password) json.password = password;
       return api(`/users/${user.id}`, { method: 'PUT', json });
     }, onClose);
   }
 
-  return <div className="user-edit">
+  return <form className="user-edit" onSubmit={updateUser}>
     <label>
       {t('common.name')}
       <input
@@ -44,7 +47,7 @@ export default function UserEditForm({ user, api, save, onClose }) {
     </label>
     <div className="user-actions">
       <button type="button" className="secondary" onClick={onClose}><X size={16}/> {t('common.cancel')}</button>
-      <button type="button" onClick={updateUser}><Save size={16}/> {t('common.save')}</button>
+      <button aria-disabled={isSaving}><Save size={16}/> {t('common.save')}</button>
     </div>
-  </div>;
+  </form>;
 }

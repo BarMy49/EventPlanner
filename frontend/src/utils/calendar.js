@@ -1,6 +1,7 @@
 import { dateFormatter, t } from '../i18n.js';
 
 export const DATE_FORMATTER = dateFormatter({ day: '2-digit', month: '2-digit', year: 'numeric' });
+export const LONG_DATE_FORMATTER = dateFormatter({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 export const DAY_NAME_FORMATTER = dateFormatter({ weekday: 'long' });
 export const MONTH_FORMATTER = dateFormatter({ month: 'long', year: 'numeric' });
 export const MONTH_NAME_FORMATTER = dateFormatter({ month: 'long' });

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import { t } from '../i18n.js';
 import { request } from '../utils/api.js';
 import LanguageSelect from './LanguageSelect.jsx';
@@ -11,6 +12,7 @@ export default function ResetPasswordPage({ code, theme, onToggleTheme, language
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
   const [error, setError] = useState('');
+  const [isSaving, saveOnce] = useOneAtATime(savePassword);
 
   useEffect(() => {
     let current = true;
@@ -23,8 +25,12 @@ export default function ResetPasswordPage({ code, theme, onToggleTheme, language
     return () => { current = false; };
   }, [code]);
 
-  async function submit(event) {
+  function submit(event) {
     event.preventDefault();
+    saveOnce();
+  }
+
+  async function savePassword() {
     setError('');
     if (password !== repeated) {
       setError(t('passwords.differ'));
@@ -51,7 +57,7 @@ export default function ResetPasswordPage({ code, theme, onToggleTheme, language
         <form onSubmit={submit}>
           <label>{t('passwords.account')}<input type="text" value={username} autoComplete="username" readOnly /></label>
           <NewPasswordFields password={password} repeated={repeated} onPasswordChange={setPassword} onRepeatedChange={setRepeated} />
-          <button>{t('passwords.saveAndLogIn')}</button>
+          <button aria-disabled={isSaving}>{t('passwords.saveAndLogIn')}</button>
         </form>
       )}
       {error && <p className="error" role="alert">{error}</p>}
