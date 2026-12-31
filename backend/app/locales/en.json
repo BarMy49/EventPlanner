@@ -1,0 +1,106 @@
+{
+  "formats": {
+    "day": "%d/%m/%Y",
+    "time": "%H:%M"
+  },
+  "unknown_user": "unknown person",
+  "errors": {
+    "admin_only": "Only an administrator can do this.",
+    "creator_as_participant": "The author of an event cannot be its participant.",
+    "date_not_found": "This event has no such date. Refresh the page.",
+    "deadline_too_late": "Voting must end before the end of the first date.",
+    "edit_closed_event": "Voting has ended, so this event can no longer be edited.",
+    "end_before_start": "The end must be later than the start.",
+    "event_ended_differently": "This event has already ended differently. Refresh the page.",
+    "event_manager_only": "Only the author of the event or an administrator can do this.",
+    "event_not_found": "There is no such event. It may have been deleted.",
+    "group_manager_only": "Only the owner of the group or an administrator can manage it.",
+    "group_name_required": "Enter a name for the group.",
+    "group_not_found": "There is no such group.",
+    "hours_required": "Enter the hours, or mark the date as all-day.",
+    "invalid_push_keys": "The browser sent invalid notification keys.",
+    "invite_invalid": "This invitation is no longer valid. Ask for a new link.",
+    "invite_required": "You need an invite link to a group to create an account.",
+    "last_admin": "The last administrator cannot be deleted.",
+    "last_admin_role": "The last administrator cannot lose administrator rights.",
+    "last_day_before_first": "The last day cannot be before the first one.",
+    "login_required": "Please log in again.",
+    "member_not_found": "This person is not in the group.",
+    "own_account": "You cannot delete your own account.",
+    "own_admin_role": "You cannot remove your own administrator rights.",
+    "own_name": "You cannot rename your own account.",
+    "participant_not_found": "The chosen person cannot be invited. Refresh the page.",
+    "participants_required": "Choose at least one participant.",
+    "period_too_long": "The period can have at most {days} days.",
+    "repeat_ends_too_early": "The repeat cannot end before the first date.",
+    "reset_link_invalid": "This link has expired or has already been used. Ask an administrator for a new one.",
+    "slot_not_found": "There is no such entry. It may have been deleted.",
+    "slot_of_someone_else": "Only an administrator can change other people's busy times.",
+    "title_required": "Enter a name for the event.",
+    "too_many_attempts": "Too many failed attempts. Try again in {minutes} min.",
+    "unknown_language": "The app does not have this language.",
+    "unknown_push_service": "The app does not support notifications from this browser.",
+    "unknown_time_zone": "Unknown time zone.",
+    "user_not_found": "There is no such user. The account may have been deleted.",
+    "username_taken": "This username is already taken.",
+    "vote_date_required": "Choose the date to vote on.",
+    "vote_on_own_event": "You cannot vote on your own event.",
+    "vote_only_participants": "Only participants of the event can vote.",
+    "voting_already_over": "Voting would already be over. Choose a later deadline or a later date.",
+    "voting_closed": "Voting on this event has already ended.",
+    "voting_deadline_passed": "The time to vote has passed.",
+    "wrong_current_password": "The current password is wrong.",
+    "wrong_login": "Wrong username or password."
+  },
+  "validation": {
+    "missing": "{field}: this is required.",
+    "string_too_long": "{field}: too long. Enter at most {max_length} characters.",
+    "string_too_short": "{field}: too short. Enter at least {min_length} characters.",
+    "other": "{field}: this value is not valid."
+  },
+  "fields": {
+    "current_password": "Current password",
+    "end_time": "End",
+    "first_day": "Search from",
+    "last_day": "Search to",
+    "name": "Group name",
+    "new_password": "New password",
+    "password": "Password",
+    "repeat_until": "Repeat until",
+    "start_time": "Start",
+    "title": "Event name",
+    "username": "Username",
+    "vote_deadline": "Voting deadline"
+  },
+  "notifications": {
+    "new_vote": {
+      "title": "New vote: {event}",
+      "body": "Author: {author}. Voting is open until {date}."
+    },
+    "new_dates": {
+      "title": "New dates: {event}",
+      "body": "Vote on the new dates by {date}."
+    },
+    "created": {
+      "title": "Created: {event}",
+      "body": "Date: {date}."
+    },
+    "cancelled": {
+      "title": "Cancelled: {event}",
+      "body": "The event will not take place."
+    }
+  },
+  "google_calendar": {
+    "authorization_failed": "Could not finish connecting to Google Calendar.",
+    "event_not_created": "Could not add an event to Google Calendar.",
+    "event_not_removed": "Could not remove an event from Google Calendar.",
+    "event_not_updated": "Could not change an event in Google Calendar.",
+    "invalid_encryption_key": "GOOGLE_TOKEN_ENCRYPTION_KEY on the server is not a valid Fernet key.",
+    "invalid_time_zone": "EVENT_TIME_ZONE on the server is not a valid time zone.",
+    "missing_packages": "The server lacks the packages that Google Calendar needs.",
+    "no_offline_token": "Google did not give the app lasting access to the calendar. Connect it again.",
+    "not_configured": "Google Calendar is not set up on the server.",
+    "not_connected": "Google Calendar is not connected.",
+    "reconnect": "The connection to Google Calendar has expired. Disconnect it and connect it again."
+  }
+}

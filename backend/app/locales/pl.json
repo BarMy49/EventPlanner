@@ -1,0 +1,106 @@
+{
+  "formats": {
+    "day": "%d.%m.%Y",
+    "time": "%H:%M"
+  },
+  "unknown_user": "nieznana osoba",
+  "errors": {
+    "admin_only": "To może zrobić tylko administrator.",
+    "creator_as_participant": "Autor wydarzenia nie może być jego uczestnikiem.",
+    "date_not_found": "To wydarzenie nie ma takiego terminu. Odśwież stronę.",
+    "deadline_too_late": "Głosowanie musi się skończyć przed końcem pierwszego terminu.",
+    "edit_closed_event": "Głosowanie jest zakończone, więc nie można już edytować tego wydarzenia.",
+    "end_before_start": "Koniec musi być późniejszy niż początek.",
+    "event_ended_differently": "To wydarzenie zostało już zakończone inaczej. Odśwież stronę.",
+    "event_manager_only": "To może zrobić tylko autor wydarzenia albo administrator.",
+    "event_not_found": "Nie ma takiego wydarzenia. Mogło zostać usunięte.",
+    "group_manager_only": "Grupą zarządza jej założyciel albo administrator.",
+    "group_name_required": "Podaj nazwę grupy.",
+    "group_not_found": "Nie ma takiej grupy.",
+    "hours_required": "Podaj godziny albo zaznacz, że termin jest całodniowy.",
+    "invalid_push_keys": "Przeglądarka podała nieprawidłowe klucze powiadomień.",
+    "invite_invalid": "To zaproszenie jest nieaktualne. Poproś o nowy link.",
+    "invite_required": "Konto można założyć tylko z linku z zaproszeniem do grupy.",
+    "last_admin": "Nie można usunąć ostatniego administratora.",
+    "last_admin_role": "Nie można odebrać uprawnień ostatniemu administratorowi.",
+    "last_day_before_first": "Ostatni dzień nie może być przed pierwszym.",
+    "login_required": "Zaloguj się ponownie.",
+    "member_not_found": "Tej osoby nie ma w grupie.",
+    "own_account": "Nie możesz usunąć własnego konta.",
+    "own_admin_role": "Nie możesz odebrać sobie uprawnień administratora.",
+    "own_name": "Nie możesz zmienić nazwy własnego konta.",
+    "participant_not_found": "Nie można zaprosić wybranej osoby. Odśwież stronę.",
+    "participants_required": "Wybierz co najmniej jednego uczestnika wydarzenia.",
+    "period_too_long": "Okres może mieć najwyżej {days} dni.",
+    "repeat_ends_too_early": "Powtarzanie nie może skończyć się przed pierwszym terminem.",
+    "reset_link_invalid": "Ten link wygasł albo został już użyty. Poproś administratora o nowy.",
+    "slot_not_found": "Nie ma takiego wpisu. Mógł zostać usunięty.",
+    "slot_of_someone_else": "Zajęte terminy innych osób może zmieniać tylko administrator.",
+    "title_required": "Podaj nazwę wydarzenia.",
+    "too_many_attempts": "Za dużo nieudanych prób. Spróbuj ponownie za {minutes} min.",
+    "unknown_language": "Aplikacja nie ma takiego języka.",
+    "unknown_push_service": "Aplikacja nie obsługuje powiadomień tej przeglądarki.",
+    "unknown_time_zone": "Nieznana strefa czasowa.",
+    "user_not_found": "Nie ma takiego użytkownika. Mógł zostać usunięty.",
+    "username_taken": "Ta nazwa użytkownika jest już zajęta.",
+    "vote_date_required": "Wybierz termin, na który głosujesz.",
+    "vote_on_own_event": "Nie możesz głosować na własne wydarzenie.",
+    "vote_only_participants": "Głosować mogą tylko uczestnicy wydarzenia.",
+    "voting_already_over": "Głosowanie byłoby już zakończone. Ustaw późniejszy koniec głosowania albo późniejszy termin.",
+    "voting_closed": "Głosowanie na to wydarzenie jest już zakończone.",
+    "voting_deadline_passed": "Czas na głosowanie minął.",
+    "wrong_current_password": "Obecne hasło jest nieprawidłowe.",
+    "wrong_login": "Nieprawidłowa nazwa użytkownika lub hasło."
+  },
+  "validation": {
+    "missing": "{field}: brak wartości.",
+    "string_too_long": "{field}: za dużo znaków. Maksimum to {max_length}.",
+    "string_too_short": "{field}: za mało znaków. Minimum to {min_length}.",
+    "other": "{field}: nieprawidłowa wartość."
+  },
+  "fields": {
+    "current_password": "Obecne hasło",
+    "end_time": "Koniec",
+    "first_day": "Szukaj od",
+    "last_day": "Szukaj do",
+    "name": "Nazwa grupy",
+    "new_password": "Nowe hasło",
+    "password": "Hasło",
+    "repeat_until": "Powtarzaj do",
+    "start_time": "Początek",
+    "title": "Nazwa wydarzenia",
+    "username": "Nazwa użytkownika",
+    "vote_deadline": "Koniec głosowania"
+  },
+  "notifications": {
+    "new_vote": {
+      "title": "Nowe głosowanie: {event}",
+      "body": "Autor: {author}. Głosowanie trwa do {date}."
+    },
+    "new_dates": {
+      "title": "Nowe terminy: {event}",
+      "body": "Zagłosuj na nowe terminy do {date}."
+    },
+    "created": {
+      "title": "Utworzone: {event}",
+      "body": "Termin: {date}."
+    },
+    "cancelled": {
+      "title": "Odwołane: {event}",
+      "body": "Wydarzenie się nie odbędzie."
+    }
+  },
+  "google_calendar": {
+    "authorization_failed": "Nie udało się dokończyć łączenia z Google Calendar.",
+    "event_not_created": "Nie udało się dodać wydarzenia do Google Calendar.",
+    "event_not_removed": "Nie udało się usunąć wydarzenia z Google Calendar.",
+    "event_not_updated": "Nie udało się zmienić wydarzenia w Google Calendar.",
+    "invalid_encryption_key": "GOOGLE_TOKEN_ENCRYPTION_KEY na serwerze nie jest prawidłowym kluczem Fernet.",
+    "invalid_time_zone": "EVENT_TIME_ZONE na serwerze nie jest prawidłową strefą czasową.",
+    "missing_packages": "Na serwerze brakuje pakietów potrzebnych do Google Calendar.",
+    "no_offline_token": "Google nie dał aplikacji stałego dostępu do kalendarza. Połącz go ponownie.",
+    "not_configured": "Google Calendar nie jest skonfigurowany na serwerze.",
+    "not_connected": "Google Calendar nie jest połączony.",
+    "reconnect": "Połączenie z Google Calendar wygasło. Odłącz go i połącz ponownie."
+  }
+}

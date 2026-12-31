@@ -12,6 +12,7 @@ from time import monotonic
 
 from fastapi import HTTPException, Request, status
 
+from .i18n import t
 from .names import name_key
 
 WINDOW_SECONDS = 15 * 60
@@ -40,7 +41,7 @@ def limited_attempts(limits: dict[tuple, int]) -> Iterator[None]:
             wait = ceil(max(full) + WINDOW_SECONDS - started)
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Za dużo nieudanych prób. Spróbuj ponownie za {ceil(wait / 60)} min.",
+                detail=t("errors.too_many_attempts", minutes=ceil(wait / 60)),
                 headers={"Retry-After": str(wait)},
             )
         for key in limits:

@@ -98,7 +98,7 @@ def test_a_google_error_is_reported_and_the_link_is_kept(service, google, method
     user = connected_user(service, **links)
     before = dict(user["google_calendar"]["event_links"])
     service.sync_user(user, proposals)
-    assert user["google_calendar"]["last_error"] == f"Google Calendar event could not be {error}"
+    assert user["google_calendar"]["last_error"] == f"google_calendar.event_not_{error}"
     assert user["google_calendar"]["last_sync_at"] is None
     assert user["google_calendar"]["event_links"] == before
 
@@ -112,12 +112,12 @@ def test_withdrawn_access_and_a_changed_key_ask_to_reconnect(service, google, mo
     with monkeypatch.context() as patch:
         patch.setattr(Credentials, "refresh", refused)
         service.sync_user(user, [future_proposal()])
-    assert "reconnected" in user["google_calendar"]["last_error"]
+    assert user["google_calendar"]["last_error"] == "google_calendar.reconnect"
 
     user["google_calendar"]["last_error"] = None
     monkeypatch.setenv("GOOGLE_TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
     service.sync_user(user, [future_proposal()])
-    assert "reconnected" in user["google_calendar"]["last_error"]
+    assert user["google_calendar"]["last_error"] == "google_calendar.reconnect"
     assert google.requests == []
 
 
@@ -132,14 +132,14 @@ def test_login_link_and_code_exchange(service, monkeypatch):
     assert service.exchange_code("code") == "long-lived"
 
     answer.refresh_token = None
-    with pytest.raises(CalendarIntegrationError, match="offline"):
+    with pytest.raises(CalendarIntegrationError, match="google_calendar.no_offline_token"):
         service.exchange_code("code")
 
     def refused(_self, code):
         raise ValueError(code)
 
     monkeypatch.setattr(Flow, "fetch_token", refused)
-    with pytest.raises(CalendarIntegrationError, match="could not be completed"):
+    with pytest.raises(CalendarIntegrationError, match="google_calendar.authorization_failed"):
         service.exchange_code("code")
 
 
@@ -154,7 +154,7 @@ def test_oauth_state_must_match_and_expires(service):
 
 def test_wrong_settings_are_reported(service, monkeypatch):
     monkeypatch.setenv("GOOGLE_TOKEN_ENCRYPTION_KEY", "too-short")
-    with pytest.raises(CalendarConfigurationError, match="Fernet"):
+    with pytest.raises(CalendarConfigurationError, match="google_calendar.invalid_encryption_key"):
         service.encrypt_refresh_token("secret")
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "")
     assert not service.is_available()

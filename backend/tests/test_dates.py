@@ -58,7 +58,10 @@ def test_plain_dates_come_back_unchanged(client, people):
     ({"repeat": "weekly", "repeat_until": "2099-06-09"}, 400),
 ])
 def test_unusable_plain_dates_are_refused(client, admin_headers, fields, status):
-    assert client.post("/busy", json={**DAY, **fields}, headers=admin_headers).status_code == status
+    response = client.post("/busy", json={**DAY, **fields}, headers=admin_headers)
+    assert response.status_code == status
+    if status == 422:
+        assert response.json()["detail"][0]["msg"].startswith("Początek: ")
 
 
 @pytest.fixture()
