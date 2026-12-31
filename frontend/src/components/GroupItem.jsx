@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { LogOut, Pencil, RefreshCw, Save, Trash2, UserPlus, X } from 'lucide-react';
 import { linkWithCode } from '../hooks/useAddressCode.js';
 import CopyLink from './CopyLink.jsx';
+import { t } from '../i18n.js';
 
 export default function GroupItem({ group, users, currentUser, api, save }) {
   const [newName, setNewName] = useState(null);
@@ -16,7 +17,7 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
   }
 
   function replaceInvite() {
-    if (!window.confirm('Utworzyć nowy link? Dotychczasowy przestanie działać.')) return;
+    if (!window.confirm(t('groups.confirmNewInviteLink'))) return;
     save(() => api(`${url}/invite`, { method: 'POST' }));
   }
 
@@ -27,14 +28,14 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
 
   function removeMember(member) {
     const question = member.id === currentUser.id
-      ? `Opuścić grupę „${group.name}”? Nie będziecie już widzieć swoich zajętych terminów.`
-      : `Usunąć ${member.username} z grupy „${group.name}”?`;
+      ? t('groups.confirmLeave', { group: group.name })
+      : t('groups.confirmRemoveMember', { name: member.username, group: group.name });
     if (!window.confirm(question)) return;
     save(() => api(`${url}/members/${member.id}`, { method: 'DELETE' }));
   }
 
   function deleteGroup() {
-    if (!window.confirm(`Usunąć grupę „${group.name}”? Konta i wydarzenia zostaną, ale osoby z grupy przestaną się widzieć.`)) return;
+    if (!window.confirm(t('groups.confirmDelete', { name: group.name }))) return;
     save(() => api(url, { method: 'DELETE' }));
   }
 
@@ -44,29 +45,29 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
         <b>{group.name}</b>
         {group.can_manage && (
           <div className="user-actions">
-            <button type="button" className="secondary action-icon" onClick={() => setNewName(group.name)} title="Zmień nazwę grupy" aria-label={`Zmień nazwę grupy ${group.name}`}><Pencil size={16}/></button>
-            <button type="button" className="icon action-icon" onClick={deleteGroup} title="Usuń grupę" aria-label={`Usuń grupę ${group.name}`}><Trash2 size={16}/></button>
+            <button type="button" className="secondary action-icon" onClick={() => setNewName(group.name)} title={t('groups.rename')} aria-label={t('groups.renameNamed', { name: group.name })}><Pencil size={16}/></button>
+            <button type="button" className="icon action-icon" onClick={deleteGroup} title={t('groups.delete')} aria-label={t('groups.deleteNamed', { name: group.name })}><Trash2 size={16}/></button>
           </div>
         )}
       </div>
     ) : (
       <form className="group-edit" onSubmit={rename}>
-        <label>Nazwa grupy<input value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={80} required /></label>
+        <label>{t('groups.name')}<input value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={80} required /></label>
         <div className="user-actions">
-          <button type="button" className="secondary" onClick={() => setNewName(null)}><X size={16}/> Anuluj</button>
-          <button><Save size={16}/> Zapisz</button>
+          <button type="button" className="secondary" onClick={() => setNewName(null)}><X size={16}/> {t('common.cancel')}</button>
+          <button><Save size={16}/> {t('common.save')}</button>
         </div>
       </form>
     )}
 
-    <ul className="group-members" aria-label={`Osoby w grupie ${group.name}`}>
+    <ul className="group-members" aria-label={t('groups.members', { name: group.name })}>
       {group.members.map((member) => (
         <li key={member.id}>
           <span>{member.username}</span>
-          {member.id === group.owner_user_id && <small>zarządza</small>}
-          {member.id === currentUser.id && <small>to Ty</small>}
+          {member.id === group.owner_user_id && <small>{t('groups.manages')}</small>}
+          {member.id === currentUser.id && <small>{t('groups.you')}</small>}
           {group.can_manage && member.id !== currentUser.id && (
-            <button type="button" className="link" onClick={() => removeMember(member)} title="Usuń z grupy" aria-label={`Usuń ${member.username} z grupy`}><X size={14}/></button>
+            <button type="button" className="link" onClick={() => removeMember(member)} title={t('groups.removeMember')} aria-label={t('groups.removeMemberNamed', { name: member.username })}><X size={14}/></button>
           )}
         </li>
       ))}
@@ -74,20 +75,20 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
 
     {otherUsers.length > 0 && (
       <form className="group-add" onSubmit={addMember}>
-        <select value={addedUserId} onChange={(event) => setAddedUserId(event.target.value)} aria-label={`Dodaj osobę do grupy ${group.name}`} required>
-          <option value="">Dodaj osobę…</option>
+        <select value={addedUserId} onChange={(event) => setAddedUserId(event.target.value)} aria-label={t('groups.addPersonTo', { name: group.name })} required>
+          <option value="">{t('groups.addPerson')}</option>
           {otherUsers.map((user) => <option value={user.id} key={user.id}>{user.username}</option>)}
         </select>
-        <button className="secondary"><UserPlus size={16}/> Dodaj</button>
+        <button className="secondary"><UserPlus size={16}/> {t('common.add')}</button>
       </form>
     )}
 
-    {group.invite_code && <CopyLink label="Link z zaproszeniem" link={linkWithCode('invite', group.invite_code)} />}
+    {group.invite_code && <CopyLink label={t('groups.inviteLink')} link={linkWithCode('invite', group.invite_code)} />}
 
     {(group.can_manage || group.is_member) && (
       <div className="user-actions">
-        {group.can_manage && <button type="button" className="secondary" onClick={replaceInvite}><RefreshCw size={16}/> Nowy link</button>}
-        {group.is_member && <button type="button" className="secondary" onClick={() => removeMember(currentUser)}><LogOut size={16}/> Opuść grupę</button>}
+        {group.can_manage && <button type="button" className="secondary" onClick={replaceInvite}><RefreshCw size={16}/> {t('groups.newInviteLink')}</button>}
+        {group.is_member && <button type="button" className="secondary" onClick={() => removeMember(currentUser)}><LogOut size={16}/> {t('groups.leave')}</button>}
       </div>
     )}
   </article>;

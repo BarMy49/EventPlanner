@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { t } from '../i18n.js';
 
 export default function CopyLink({ label, link }) {
   const [copiedLink, setCopiedLink] = useState('');
@@ -19,7 +20,7 @@ export default function CopyLink({ label, link }) {
       <input value={link} readOnly onFocus={(event) => event.target.select()} />
     </label>
     <button type="button" onClick={copy}>
-      {copiedLink === link ? <><Check size={16}/> Skopiowano</> : <><Copy size={16}/> Kopiuj</>}
+      {copiedLink === link ? <><Check size={16}/> {t('copy.copied')}</> : <><Copy size={16}/> {t('copy.copy')}</>}
     </button>
   </div>;
 }

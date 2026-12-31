@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
+import { t } from '../i18n.js';
 import { request } from '../utils/api.js';
-import NewPasswordFields, { PASSWORDS_DIFFER } from './NewPasswordFields.jsx';
+import LanguageSelect from './LanguageSelect.jsx';
+import NewPasswordFields from './NewPasswordFields.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 
-export default function ResetPasswordPage({ code, theme, onToggleTheme, onLogin, onClose }) {
+export default function ResetPasswordPage({ code, theme, onToggleTheme, language, onChangeLanguage, onLogin, onClose }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
@@ -25,7 +27,7 @@ export default function ResetPasswordPage({ code, theme, onToggleTheme, onLogin,
     event.preventDefault();
     setError('');
     if (password !== repeated) {
-      setError(PASSWORDS_DIFFER);
+      setError(t('passwords.differ'));
       return;
     }
     try {
@@ -38,19 +40,22 @@ export default function ResetPasswordPage({ code, theme, onToggleTheme, onLogin,
   }
 
   return <main className="auth-page">
-    <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+    <div className="page-settings">
+      <LanguageSelect language={language} onChange={onChangeLanguage} />
+      <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+    </div>
     <section className="card auth-card">
       <div className="logo"><CalendarDays /> Event Planner</div>
-      <h1>Nowe hasło</h1>
+      <h1>{t('passwords.new')}</h1>
       {username && (
         <form onSubmit={submit}>
-          <label>Konto<input type="text" value={username} autoComplete="username" readOnly /></label>
+          <label>{t('passwords.account')}<input type="text" value={username} autoComplete="username" readOnly /></label>
           <NewPasswordFields password={password} repeated={repeated} onPasswordChange={setPassword} onRepeatedChange={setRepeated} />
-          <button>Zapisz i zaloguj</button>
+          <button>{t('passwords.saveAndLogIn')}</button>
         </form>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="button" className="link" onClick={onClose}>Przejdź do logowania</button>
+      <button type="button" className="link" onClick={onClose}>{t('passwords.goToLogIn')}</button>
     </section>
   </main>;
 }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import BusyEditForm from './BusyEditForm.jsx';
 import BusyForm from './BusyForm.jsx';
+import { t } from '../i18n.js';
 import { describeRepeat } from '../utils/busy.js';
 import { formatProposalDateRange } from '../utils/calendar.js';
 
@@ -37,8 +38,8 @@ export default function BusyPanel({ className, busy, users, currentUser, api, sa
             </div>
             {canManage(slot) && (
               <div className="slot-actions">
-                <button type="button" className="secondary action-icon" onClick={() => startEditing(slot.id)} title="Edytuj wpis"><Pencil size={16}/></button>
-                <button type="button" className="icon action-icon" onClick={() => deleteBusy(slot.id)} title="Usuń wpis"><Trash2 size={16}/></button>
+                <button type="button" className="secondary action-icon" onClick={() => startEditing(slot.id)} title={t('busy.edit')}><Pencil size={16}/></button>
+                <button type="button" className="icon action-icon" onClick={() => deleteBusy(slot.id)} title={t('busy.delete')}><Trash2 size={16}/></button>
               </div>
             )}
           </>
