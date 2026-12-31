@@ -15,7 +15,7 @@ from .helpers import find_user_by_id, now_iso
 from .store import load_data, transaction
 
 # Raise this when the contents of calendar entries change, so that existing ones are rewritten once.
-ENTRIES_VERSION = "2"
+ENTRIES_VERSION = "3"
 ENTRIES_SETTING = "calendar_entries_version"
 
 _locks: dict[int, Lock] = {}
