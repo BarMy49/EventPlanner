@@ -162,6 +162,11 @@ Po połączeniu aplikacja synchronizuje bieżące i przyszłe propozycje danego 
 otwarte głosowania są oznaczone jako oczekujące, każdy termin osobno. Gdy wydarzenie zostaje utworzone,
 w Kalendarzu Google zostaje tylko wybrany termin, a odwołane wydarzenia są z niego usuwane.
 
+- Otwarte głosowanie ma tytuł „Głosowanie: nazwa”, a utworzone wydarzenie samą nazwę.
+- Opis podaje autora, uczestników, koniec głosowania albo jego wynik i link do wydarzenia w aplikacji.
+- Po aktualizacji aplikacji oraz po zmianie nazwy lub usunięciu użytkownika backend sam poprawia bieżące
+  i przyszłe wpisy wszystkich połączonych osób. Minionych wydarzeń już nie zmienia.
+
 ## Gdzie są dane?
 
 Dane są w bazie SQLite, którą backend tworzy przy pierwszym uruchomieniu:

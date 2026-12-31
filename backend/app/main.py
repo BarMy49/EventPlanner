@@ -48,7 +48,14 @@ from .helpers import (
 )
 from . import notifications, push
 from .background import BackgroundJob, close_ended_votes
-from .calendar_sync import calendar_lock, remove_proposal_events, sync_proposal, user_calendar
+from .calendar_sync import (
+    calendar_lock,
+    mark_entries_outdated,
+    remove_proposal_events,
+    rewrite_outdated_entries,
+    sync_proposal,
+    user_calendar,
+)
 from .google_calendar import (
     CalendarConfigurationError,
     CalendarIntegrationError,
@@ -79,12 +86,16 @@ def end_votes_after_deadline() -> None:
     close_ended_votes(google_calendar)
 
 
+def update_calendar_entries() -> None:
+    rewrite_outdated_entries(google_calendar)
+
+
 @app.on_event("startup")
 def startup() -> None:
     init_database()
     ensure_admin_user()
     push.ensure_push_key()
-    app.state.background_job = BackgroundJob(end_votes_after_deadline, push.send_pending_pushes)
+    app.state.background_job = BackgroundJob(end_votes_after_deadline, push.send_pending_pushes, update_calendar_entries)
     app.state.background_job.start()
 
 
@@ -198,7 +209,7 @@ def google_calendar_callback(
             calendar["last_sync_at"] = None
         # Saved above already, so the account stays connected if this first sync is interrupted.
         with user_calendar(user["id"]) as (user, store):
-            google_calendar.sync_user(user, store["proposals"])
+            google_calendar.sync_user(user, store["proposals"], {u["id"]: u for u in store["users"]})
     except (CalendarConfigurationError, CalendarIntegrationError):
         return calendar_callback_redirect("error")
 
@@ -215,7 +226,7 @@ def sync_google_calendar(current_user: dict = Depends(get_current_user)):
     with user_calendar(current_user["id"]) as (user, store):
         if not user.get("google_calendar", {}).get("refresh_token"):
             raise HTTPException(status_code=409, detail="Google Calendar is not connected")
-        google_calendar.sync_user(user, store["proposals"])
+        google_calendar.sync_user(user, store["proposals"], {u["id"]: u for u in store["users"]})
     return google_calendar.status(user)
 
 
@@ -284,6 +295,8 @@ def update_user_by_admin(
             if user_id == current_user["id"] and username != user["username"]:
                 raise HTTPException(status_code=400, detail="Cannot rename your own account while logged in")
             ensure_unique_username(store, username, except_user_id=user_id)
+            if username != user["username"]:
+                mark_entries_outdated(store)
             user["username"] = username
 
         if password_hash:
@@ -322,6 +335,7 @@ def delete_user_by_admin(user_id: int, current_user: dict = Depends(get_current_
                 if proposal["creator_user_id"] != user_id
             ]
             notifications.drop_notifications_of_deleted_proposals(store)
+            mark_entries_outdated(store)
             closed = []
             for proposal in store["proposals"]:
                 if user_id not in proposal["participant_user_ids"]:
