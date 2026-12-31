@@ -4,7 +4,7 @@ from itertools import islice
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Depends, HTTPException, Query, status
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Query, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
@@ -50,10 +50,18 @@ from .helpers import (
     set_proposal_dates, voting_has_ended,
 )
 from . import notifications, push
-from .i18n import LanguageMiddleware, t
+from .i18n import LanguageMiddleware, t, user_language
 from .validation import answer_validation_error
 from .background import BackgroundJob, close_ended_votes
-from .calendar_sync import calendar_lock, remove_proposal_events, sync_proposal, user_calendar
+from .calendar_sync import (
+    calendar_lock,
+    mark_entries_outdated,
+    remove_proposal_events,
+    rewrite_outdated_entries,
+    sync_calendar,
+    sync_proposal,
+    user_calendar,
+)
 from .google_calendar import (
     CalendarConfigurationError,
     CalendarIntegrationError,
@@ -86,12 +94,16 @@ def end_votes_after_deadline() -> None:
     close_ended_votes(google_calendar)
 
 
+def update_calendar_entries() -> None:
+    rewrite_outdated_entries(google_calendar)
+
+
 @app.on_event("startup")
 def startup() -> None:
     init_database()
     ensure_admin_user()
     push.ensure_push_key()
-    app.state.background_job = BackgroundJob(end_votes_after_deadline, push.send_pending_pushes)
+    app.state.background_job = BackgroundJob(end_votes_after_deadline, push.send_pending_pushes, update_calendar_entries)
     app.state.background_job.start()
 
 
@@ -139,13 +151,18 @@ def me(user: dict = Depends(get_current_user)):
 
 
 @app.put("/users/me/language", response_model=CurrentUserOut)
-def choose_language(data: LanguageChoice, current_user: dict = Depends(get_current_user)):
+def choose_language(
+    data: LanguageChoice, background_tasks: BackgroundTasks, current_user: dict = Depends(get_current_user),
+):
     """
     Zapisuje język, w którym ta osoba dostaje powiadomienia i w którym aplikacja otwiera się na jej nowych urządzeniach.
+    Wpisy w jej Kalendarzu Google zmieniają język już po odpowiedzi, bo to może potrwać.
     """
     with transaction() as store:
         user = find_user_by_id(store, current_user["id"])
         user["language"] = data.language
+    if user_language(user) != user_language(current_user):
+        background_tasks.add_task(sync_calendar, google_calendar, user["id"])
     return current_user_public(user)
 
 
@@ -220,7 +237,7 @@ def google_calendar_callback(
             calendar["last_sync_at"] = None
         # Saved above already, so the account stays connected if this first sync is interrupted.
         with user_calendar(user["id"]) as (user, store):
-            google_calendar.sync_user(user, store["proposals"])
+            google_calendar.sync_user(user, store["proposals"], {u["id"]: u for u in store["users"]})
     except (CalendarConfigurationError, CalendarIntegrationError):
         return calendar_callback_redirect("error")
 
@@ -237,7 +254,7 @@ def sync_google_calendar(current_user: dict = Depends(get_current_user)):
     with user_calendar(current_user["id"]) as (user, store):
         if not user.get("google_calendar", {}).get("refresh_token"):
             raise HTTPException(status_code=409, detail=t("google_calendar.not_connected"))
-        google_calendar.sync_user(user, store["proposals"])
+        google_calendar.sync_user(user, store["proposals"], {u["id"]: u for u in store["users"]})
     return google_calendar.status(user)
 
 
@@ -306,6 +323,8 @@ def update_user_by_admin(
             if user_id == current_user["id"] and username != user["username"]:
                 raise HTTPException(status_code=400, detail=t("errors.own_name"))
             ensure_unique_username(store, username, except_user_id=user_id)
+            if username != user["username"]:
+                mark_entries_outdated(store)
             user["username"] = username
 
         if password_hash:
@@ -344,6 +363,7 @@ def delete_user_by_admin(user_id: int, current_user: dict = Depends(get_current_
                 if proposal["creator_user_id"] != user_id
             ]
             notifications.drop_notifications_of_deleted_proposals(store)
+            mark_entries_outdated(store)
             closed = []
             for proposal in store["proposals"]:
                 if user_id not in proposal["participant_user_ids"]:

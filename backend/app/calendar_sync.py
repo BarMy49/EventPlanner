@@ -11,8 +11,12 @@ from threading import Lock
 from fastapi import HTTPException
 
 from .google_calendar import GoogleCalendarService
-from .helpers import find_user_by_id
+from .helpers import find_user_by_id, now_iso
 from .store import load_data, transaction
+
+# Raise this when the contents of calendar entries change, so that existing ones are rewritten once.
+ENTRIES_VERSION = "2"
+ENTRIES_SETTING = "calendar_entries_version"
 
 _locks: dict[int, Lock] = {}
 
@@ -41,12 +45,46 @@ def sync_proposal(service: GoogleCalendarService, proposal_id: int) -> None:
         # The proposal may have changed or gone while this sync waited for its turn.
         proposal = _find_proposal(latest, proposal_id)
         if proposal:
-            service.sync_connected_users_for_proposal({"users": [user]}, proposal)
+            service.sync_connected_users_for_proposal({"users": [user]}, proposal, _users_by_id(latest))
 
     store = load_data()
     proposal = _find_proposal(store, proposal_id)
     if proposal:
         _update_calendars(_connected_user_ids(store, proposal), update)
+
+
+def sync_calendar(service: GoogleCalendarService, user_id: int) -> None:
+    """Rewrites all current and future entries of one person. Does nothing if they have no calendar connected."""
+    def update(user: dict, latest: dict) -> None:
+        if user.get("google_calendar", {}).get("refresh_token"):
+            service.sync_user(user, latest["proposals"], _users_by_id(latest))
+
+    _update_calendars([user_id], update)
+
+
+def mark_entries_outdated(store: dict) -> None:
+    """Call this in a transaction that changes something in many entries, such as a person's name.
+
+    The background job then rewrites them, because that can take long.
+    """
+    # A new value each time, so that a rewrite that is already running does not count for this change.
+    store["settings"][ENTRIES_SETTING] = f"outdated since {now_iso()}"
+
+
+def rewrite_outdated_entries(service: GoogleCalendarService) -> None:
+    if not service.is_available():
+        return
+    store = load_data()
+    version = store["settings"].get(ENTRIES_SETTING)
+    if version == ENTRIES_VERSION:
+        return
+
+    for user in store["users"]:
+        if user.get("google_calendar", {}).get("refresh_token"):
+            sync_calendar(service, user["id"])
+    with transaction() as store:
+        if store["settings"].get(ENTRIES_SETTING) == version:
+            store["settings"][ENTRIES_SETTING] = ENTRIES_VERSION
 
 
 def remove_proposal_events(service: GoogleCalendarService, proposal: dict) -> None:
@@ -67,6 +105,10 @@ def _update_calendars(user_ids: list[int], update: Callable[[dict, dict], None])
                 update(user, latest)
         except HTTPException:
             continue  # The user was deleted in the meantime.
+
+
+def _users_by_id(store: dict) -> dict[int, dict]:
+    return {user["id"]: user for user in store["users"]}
 
 
 def _find_proposal(store: dict, proposal_id: int) -> dict | None:

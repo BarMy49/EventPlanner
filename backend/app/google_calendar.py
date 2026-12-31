@@ -7,9 +7,10 @@ from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from .calendar_entry import entry_description, entry_title
 from .config import GoogleCalendarConfig, google_calendar_config
 from .helpers import chosen_date
-from .i18n import t
+from .i18n import t, user_language
 from .store import parse_time
 
 
@@ -177,24 +178,19 @@ class GoogleCalendarService:
         _, end = self._local_times(date)
         return end.date() > datetime.now(self._timezone()).date()
 
-    def _event_body(self, proposal: dict, date: dict, state: str) -> dict:
+    def _event_body(
+        self, user: dict, proposal: dict, date: dict, state: str, users_by_id: dict[int, dict],
+    ) -> dict:
         start, end = self._local_times(date)
-        config = self.config()
         is_all_day = proposal.get("is_all_day", True)
-        
-        if state == "pending":
-            summary = f"Głosowanie: {proposal['title']}"
-            description = f"Głosowanie trwa. Oddaj głos w Event Planner: {config.app_public_url}"
-            status = "tentative"
-        else:
-            summary = f"Potwierdzone: {proposal['title']}"
-            description = f"Wydarzenie zaakceptowane w Event Planner: {config.app_public_url}"
-            status = "confirmed"
-            
+        language = user_language(user)
+
         body = {
-            "summary": summary,
-            "description": description,
-            "status": status,
+            "summary": entry_title(proposal, state, language),
+            "description": entry_description(
+                proposal, date, state, language, users_by_id, self.config().app_public_url, self._timezone(),
+            ),
+            "status": "tentative" if state == "pending" else "confirmed",
             "extendedProperties": {
                 "private": {
                     "event_planner_proposal_id": str(proposal["id"]),
@@ -221,8 +217,10 @@ class GoogleCalendarService:
             if getattr(exc, "status_code", None) not in (404, 410):
                 raise CalendarIntegrationError("google_calendar.event_not_removed") from exc
 
-    def _upsert_event(self, api, link: dict | None, proposal: dict, date: dict, state: str) -> dict:
-        body = self._event_body(proposal, date, state)
+    def _upsert_event(
+        self, api, user: dict, link: dict | None, proposal: dict, date: dict, state: str, users_by_id: dict[int, dict],
+    ) -> dict:
+        body = self._event_body(user, proposal, date, state, users_by_id)
         event_id = link.get("event_id") if link else None
         if event_id:
             try:
@@ -252,7 +250,7 @@ class GoogleCalendarService:
     def _dates_by_id(self, proposals: list[dict]) -> dict[str, dict]:
         return {str(date["id"]): date for proposal in proposals for date in proposal["dates"]}
 
-    def _sync_proposal(self, user: dict, proposal: dict, api) -> None:
+    def _sync_proposal(self, user: dict, proposal: dict, users_by_id: dict[int, dict], api) -> None:
         links = self._calendar_record(user)["event_links"]
         for date in proposal["dates"]:
             link_key = str(date["id"])
@@ -266,9 +264,9 @@ class GoogleCalendarService:
             elif not self._is_current_or_future(date):
                 links.pop(link_key, None)
             else:
-                links[link_key] = self._upsert_event(api, link, proposal, date, state)
+                links[link_key] = self._upsert_event(api, user, link, proposal, date, state, users_by_id)
 
-    def sync_user(self, user: dict, proposals: list[dict]) -> None:
+    def sync_user(self, user: dict, proposals: list[dict], users_by_id: dict[int, dict]) -> None:
         calendar = self._calendar_record(user)
         if not calendar.get("refresh_token"):
             raise CalendarIntegrationError("google_calendar.not_connected")
@@ -281,13 +279,13 @@ class GoogleCalendarService:
                     self._delete_event(api, link["event_id"])
                     calendar["event_links"].pop(date_id)
             for proposal in proposals:
-                self._sync_proposal(user, proposal, api)
+                self._sync_proposal(user, proposal, users_by_id, api)
             calendar["last_sync_at"] = now_iso()
             calendar["last_error"] = None
         except (CalendarIntegrationError, CalendarConfigurationError) as exc:
             calendar["last_error"] = str(exc)
 
-    def sync_connected_users_for_proposal(self, store: dict, proposal: dict) -> None:
+    def sync_connected_users_for_proposal(self, store: dict, proposal: dict, users_by_id: dict[int, dict]) -> None:
         for user in store["users"]:
             calendar = user.get("google_calendar")
             if not isinstance(calendar, dict) or not calendar.get("refresh_token"):
@@ -298,7 +296,7 @@ class GoogleCalendarService:
                 continue
             try:
                 api = self._calendar_api(user)
-                self._sync_proposal(user, proposal, api)
+                self._sync_proposal(user, proposal, users_by_id, api)
                 calendar["last_sync_at"] = now_iso()
                 calendar["last_error"] = None
             except (CalendarIntegrationError, CalendarConfigurationError) as exc:
