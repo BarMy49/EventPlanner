@@ -18,7 +18,7 @@ test('a person switches to English and keeps it on another device', async ({ pag
   const form = page.locator('.slot-form');
   await form.getByLabel('From', { exact: true }).fill('2027-03-01');
   await form.getByLabel('To', { exact: true }).fill('2027-03-01');
-  await form.getByLabel('Repeat', { exact: true }).selectOption('Every week');
+  await form.getByLabel('Repeat').selectOption('Every week');
   await form.getByRole('button', { name: 'Add' }).click();
   await expect(page.locator('.slot-item')).toContainText('01/03/2027');
   await expect(page.locator('.slot-item')).toContainText('Repeats every week (Monday)');
