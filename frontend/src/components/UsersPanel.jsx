@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { KeyRound, Pencil, Trash2 } from 'lucide-react';
+import { KeyRound, Pencil } from 'lucide-react';
 import { linkWithCode } from '../hooks/useAddressCode.js';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import ChangePasswordForm from './ChangePasswordForm.jsx';
 import CopyLink from './CopyLink.jsx';
+import DeleteButton from './DeleteButton.jsx';
 import UserEditForm from './UserEditForm.jsx';
 import UserForm from './UserForm.jsx';
 import { dateFormatter, t } from '../i18n.js';
@@ -22,12 +24,12 @@ export default function UsersPanel({ className, users, groups, currentUser, onCh
     setEditingId(id);
   }
 
-  function createResetLink(user) {
+  const [isCreatingLink, createResetLink] = useOneAtATime((user) => (
     save(async () => {
       const reset = await api(`/users/${user.id}/password-reset`, { method: 'POST' });
       setResetLink({ userId: user.id, link: linkWithCode('reset', reset.token), expiresAt: new Date(reset.expires_at) });
-    });
-  }
+    })
+  ));
 
   function groupNames(user) {
     const names = groups.filter((group) => group.members.some((member) => member.id === user.id)).map((group) => group.name);
@@ -35,7 +37,7 @@ export default function UsersPanel({ className, users, groups, currentUser, onCh
   }
 
   function deleteUser(id) {
-    save(
+    return save(
       () => api(`/users/${id}`, { method: 'DELETE' }),
       () => setEditingId((current) => (current === id ? null : current)),
     );
@@ -78,20 +80,18 @@ export default function UsersPanel({ className, users, groups, currentUser, onCh
                 )}
                 {isAdmin && !isCurrentUser && (
                   <div className="user-actions">
-                    <button type="button" className="secondary action-icon" onClick={() => createResetLink(user)} title={t('users.createResetLink')} aria-label={t('users.createResetLinkFor', { name: user.username })}>
+                    <button type="button" className="secondary action-icon" onClick={() => createResetLink(user)} aria-disabled={isCreatingLink} title={t('users.createResetLink')} aria-label={t('users.createResetLinkFor', { name: user.username })}>
                       <KeyRound size={16}/>
                     </button>
-                    <button type="button" className="secondary action-icon" onClick={() => startEditing(user.id)} title={t('users.edit')}>
+                    <button type="button" className="secondary action-icon" onClick={() => startEditing(user.id)} title={t('users.edit')} aria-label={t('users.editNamed', { name: user.username })}>
                       <Pencil size={16}/>
                     </button>
-                    <button
-                      type="button"
-                      className="icon action-icon"
-                      onClick={() => deleteUser(user.id)}
+                    <DeleteButton
                       title={t('users.delete')}
-                    >
-                      <Trash2 size={16}/>
-                    </button>
+                      label={t('users.deleteNamed', { name: user.username })}
+                      question={t('users.confirmDelete', { name: user.username })}
+                      onDelete={() => deleteUser(user.id)}
+                    />
                   </div>
                 )}
               </>

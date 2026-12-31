@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n.js';
 import { request } from '../utils/api.js';
 
+const NO_MESSAGE = { text: '', kind: 'error' };
 const EMPTY_DATA = {
   currentUser: null,
   users: [],
@@ -15,22 +16,71 @@ const EMPTY_DATA = {
 export function useAppData() {
   const [token, setToken] = useState(localStorage.getItem('token') || '');
   const [data, setData] = useState(EMPTY_DATA);
-  const [message, setMessage] = useState('');
+  const [message, setMessageState] = useState(NO_MESSAGE);
+  // Unlike `token`, this one is up to date also in requests that started before a login or logout.
+  const activeToken = useRef(token);
+  const latestLoad = useRef(0);
 
-  function api(path, options) {
-    return request(path, { token, ...options });
+  // `kind` is "error", "success" or "info". An empty text removes the message.
+  function setMessage(text, kind = 'error') {
+    setMessageState({ text, kind });
   }
 
-  async function loadData(authToken = token) {
-    if (!authToken) return;
-    const options = { token: authToken };
-    const currentUser = await request('/users/me', options);
-    const busy = await request('/busy', options);
-    const proposals = await request('/proposals', options);
-    const users = await request('/users', options);
-    const groups = await request('/groups', options);
-    const calendarConnection = await request('/integrations/google-calendar/status', options);
-    setData({ currentUser, users, groups, busy, proposals, calendarConnection });
+  function showError(err) {
+    setMessage(err.message);
+  }
+
+  // A login ends after a week, when the password changes, and when the account is deleted.
+  // Whichever request finds out first brings the login page back.
+  async function api(path, options) {
+    const { token: usedToken, ...rest } = { token, ...options };
+    try {
+      return await request(path, { token: usedToken, ...rest });
+    } catch (err) {
+      if (err.status === 401 && usedToken === activeToken.current) {
+        logout();
+        err.message = t('auth.sessionExpired');
+        showError(err);
+      }
+      throw err;
+    }
+  }
+
+  async function fetchData(authToken) {
+    const load = (path) => api(path, { token: authToken });
+    const [currentUser, users, groups, busy, proposals, calendarConnection] = await Promise.all([
+      load('/users/me'),
+      load('/users'),
+      load('/groups'),
+      load('/busy'),
+      load('/proposals'),
+      load('/integrations/google-calendar/status'),
+    ]);
+    return { currentUser, users, groups, busy, proposals, calendarConnection };
+  }
+
+  async function loadData() {
+    const load = ++latestLoad.current;
+    const loaded = await fetchData(token);
+    // A later load, login or logout makes this one out of date.
+    if (load === latestLoad.current) setData(loaded);
+  }
+
+  function changeSession(accessToken, sessionData) {
+    latestLoad.current += 1;
+    activeToken.current = accessToken;
+    if (accessToken) localStorage.setItem('token', accessToken);
+    else localStorage.removeItem('token');
+    setToken(accessToken);
+    setData(sessionData);
+  }
+
+  function logout() {
+    changeSession('', EMPTY_DATA);
+  }
+
+  async function startSession(accessToken) {
+    changeSession(accessToken, await fetchData(accessToken));
   }
 
   // Runs one change, then `onSaved` (for example to clear a form), then reloads the data.
@@ -48,18 +98,6 @@ export function useAppData() {
 
   function reload() {
     loadData().catch(showError);
-  }
-
-  // A login ends after a week, when the password changes, and when the account is deleted.
-  function showError(err) {
-    if (err.status === 401) logout();
-    setMessage(err.status === 401 ? t('auth.sessionExpired') : err.message);
-  }
-
-  async function startSession(accessToken) {
-    await loadData(accessToken);
-    localStorage.setItem('token', accessToken);
-    setToken(accessToken);
   }
 
   // The API ends every login of this person and returns a new one for this device.
@@ -91,26 +129,18 @@ export function useAppData() {
       }
       await startSession(login.access_token);
     } catch (err) {
-      localStorage.removeItem('token');
-      setToken('');
-      setMessage(err.message);
+      showError(err);
     }
-  }
-
-  function logout() {
-    localStorage.removeItem('token');
-    setToken('');
-    setData(EMPTY_DATA);
   }
 
   function setCalendarConnection(calendarConnection) {
     setData((previous) => ({ ...previous, calendarConnection }));
   }
 
+  // A login made on this page loads the data itself.
   useEffect(() => {
-    if (!token) return;
-    loadData(token).catch(showError);
-  }, [token]);
+    if (token) reload();
+  }, []);
 
   return { ...data, token, message, setMessage, setCalendarConnection, api, save, reload, submitAuth, startSession, changePassword, logout };
 }

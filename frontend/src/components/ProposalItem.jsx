@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { CalendarCheck, CalendarX, Pencil, Trash2 } from 'lucide-react';
+import { CalendarCheck, CalendarX, Pencil } from 'lucide-react';
+import DeleteButton from './DeleteButton.jsx';
 import ProposalDate from './ProposalDate.jsx';
 import ProposalForm from './ProposalForm.jsx';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import { t } from '../i18n.js';
 import { formatProposalDateRange, formatProposalParticipants, proposalStatusLabel } from '../utils/calendar.js';
 import { formatDateTime, formatNames } from '../utils/proposals.js';
@@ -23,10 +25,10 @@ export default function ProposalItem({ proposal, opened, currentUser, api, save,
   }, [opened]);
 
   const vote = (dateId, value) => save(() => api(`/proposals/${id}/vote`, { method: 'POST', json: { date_id: dateId, vote: value } }));
-  const end = (outcome) => save(() => api(`/proposals/${id}/close`, {
+  const [isEnding, end] = useOneAtATime((outcome) => save(() => api(`/proposals/${id}/close`, {
     method: 'POST',
     json: { outcome, date_id: outcome === 'created' && dateToCreate ? Number(dateToCreate) : null },
-  }));
+  })));
   const remove = () => save(() => api(`/proposals/${id}`, { method: 'DELETE' }));
 
   function startEditing() {
@@ -89,20 +91,23 @@ export default function ProposalItem({ proposal, opened, currentUser, api, save,
         )}
         {proposal.can_close && (
           <>
-            <button type="button" onClick={() => end('created')} title={t('events.createHelp')}>
+            <button type="button" onClick={() => end('created')} aria-disabled={isEnding} title={t('events.createHelp')}>
               <CalendarCheck size={16}/> {t('events.create')}
             </button>
-            <button type="button" className="secondary" onClick={() => end('cancelled')} title={t('events.cancelHelp')}>
+            <button type="button" className="secondary" onClick={() => end('cancelled')} aria-disabled={isEnding} title={t('events.cancelHelp')}>
               <CalendarX size={16}/> {t('events.cancel')}
             </button>
-            <button type="button" className="secondary action-icon" onClick={startEditing} title={t('events.edit')} aria-label={t('events.edit')}>
+            <button type="button" className="secondary action-icon" onClick={startEditing} title={t('events.edit')} aria-label={t('events.editNamed', { title: proposal.title })}>
               <Pencil size={16}/>
             </button>
           </>
         )}
-        <button type="button" className="icon action-icon" onClick={remove} title={t('events.delete')} aria-label={t('events.delete')}>
-          <Trash2 size={16}/>
-        </button>
+        <DeleteButton
+          title={t('events.delete')}
+          label={t('events.deleteNamed', { title: proposal.title })}
+          question={t('events.confirmDelete', { title: proposal.title })}
+          onDelete={remove}
+        />
       </div>
     )}
   </article>;

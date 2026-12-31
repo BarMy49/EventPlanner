@@ -1,72 +1,92 @@
 import { useMemo } from 'react';
+import { useElementHeight } from '../hooks/useElementHeight.js';
 import { t } from '../i18n.js';
 import {
   DAY_NAME_FORMATTER,
   MONTH_NAME_FORMATTER,
-  addDays,
   formatDate,
-  formatProposalParticipants,
   formatProposalDateRange,
   getCalendarItemsForDate,
   getMonthActualDays,
   getMonthDays,
-  getProposalsForDate,
-  getSlotsBetween,
   isSameDay,
-  proposalStatusLabel,
   startOfDay,
 } from '../utils/calendar.js';
-import { describeBusyPerson, describeRepeat, getBusyPeople } from '../utils/busy.js';
+import { describeBusyPerson } from '../utils/busy.js';
+import { describeDay, describeEvent, getDayContents } from '../utils/days.js';
+import DayEntries from './DayEntries.jsx';
 
-export function MonthCalendar({ visibleDate, slots, proposals }) {
+// The heights in calendar.css: the day number with the padding around it, and one entry with its gap.
+const DAY_HEAD_PX = 31;
+const DAY_ENTRY_PX = 22;
+
+// A day with something on it opens its details.
+function Day({ content, className, children, onOpenDay, ...props }) {
+  if (content.people.length === 0 && content.events.length === 0) return <div className={className} {...props}>{children}</div>;
+  return <button type="button" className={className} onClick={() => onOpenDay(content.day)} aria-label={describeDay(content)} aria-haspopup="dialog" {...props}>
+    {children}
+  </button>;
+}
+
+export function MonthCalendar({ visibleDate, slots, proposals, onOpenDay }) {
   const today = startOfDay(new Date());
-  const days = useMemo(() => getMonthDays(visibleDate), [visibleDate]);
+  const contents = useMemo(() => getDayContents(getMonthDays(visibleDate), slots, proposals), [visibleDate, slots, proposals]);
+  const [grid, gridHeight] = useElementHeight();
+  const maxEntries = gridHeight === null ? Infinity : Math.floor((gridHeight / 6 - DAY_HEAD_PX) / DAY_ENTRY_PX);
 
   return (
     <div className="month-calendar">
       <div className="weekday-row">
         {t('calendar.weekdays').map((day) => <div className="weekday" key={day}>{day}</div>)}
       </div>
-      <div className="month-grid">
-        {days.map((day) => {
-          const people = getBusyPeople(slots, day);
-          const dayProposals = getProposalsForDate(proposals, day);
-          const outside = day.getMonth() !== visibleDate.getMonth();
+      <div className="month-grid" ref={grid}>
+        {contents.map((content) => {
+          const { day, people, events } = content;
+          const hiddenCount = events.length + people.length - maxEntries;
+          // Entries without room stay in the page, because phones show every entry as a dot.
+          const entryClass = (name, index) => (index < maxEntries ? name : `${name} no-room`);
           const className = [
             'day-cell',
-            outside ? 'outside-month' : '',
+            day.getMonth() !== visibleDate.getMonth() ? 'outside-month' : '',
             people.some((person) => !person.hours) ? 'busy-day' : '',
-            dayProposals.some((proposal) => proposal.calendarStatus === 'pending') ? 'proposal-pending-day' : '',
-            dayProposals.some((proposal) => proposal.calendarStatus === 'accepted') ? 'proposal-accepted-day' : '',
+            events.some((event) => event.calendarStatus === 'pending') ? 'proposal-pending-day' : '',
+            events.some((event) => event.calendarStatus === 'accepted') ? 'proposal-accepted-day' : '',
             isSameDay(day, today) ? 'today' : '',
           ].filter(Boolean).join(' ');
 
           return (
-            <div className={className} key={day.toISOString()}>
-              <div className="day-number">{day.getDate()}</div>
+            <Day content={content} className={className} onOpenDay={onOpenDay} key={day.toISOString()}>
+              <span className="day-head">
+                <span className="day-number">{day.getDate()}</span>
+                {hiddenCount > 0 && <span className="day-more">+{hiddenCount}</span>}
+              </span>
+              {events.length > 0 && (
+                <span className="calendar-proposals">
+                  {events.map((event, index) => (
+                    <span
+                      className={entryClass(`calendar-proposal ${event.calendarStatus}`, index)}
+                      key={event.calendarKey}
+                      title={`${event.title}: ${formatProposalDateRange(event)}`}
+                    >
+                      {describeEvent(event)}
+                    </span>
+                  ))}
+                </span>
+              )}
               {people.length > 0 && (
-                <div className="busy-users">
-                  {people.map((person) => (
-                    <span className={person.hours ? 'busy-hours' : ''} key={person.username} title={describeBusyPerson(person)}>
+                <span className="busy-users">
+                  {people.map((person, index) => (
+                    <span
+                      className={entryClass(person.hours ? 'busy-hours' : '', events.length + index)}
+                      key={person.username}
+                      title={describeBusyPerson(person)}
+                    >
                       {describeBusyPerson(person)}
                     </span>
                   ))}
-                </div>
+                </span>
               )}
-              {dayProposals.length > 0 && (
-                <div className="calendar-proposals">
-                  {dayProposals.map((proposal) => (
-                    <span
-                      className={`calendar-proposal ${proposal.calendarStatus}`}
-                      key={proposal.calendarKey}
-                      title={`${proposal.title}: ${formatProposalDateRange(proposal)}`}
-                    >
-                      {proposal.title}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
+            </Day>
           );
         })}
       </div>
@@ -74,13 +94,13 @@ export function MonthCalendar({ visibleDate, slots, proposals }) {
   );
 }
 
-function MiniMonth({ date, slots, onOpenMonth }) {
-  const days = useMemo(() => {
-    const monthDays = getMonthDays(date);
-    // A year of repeating slots is long, so each month first picks its own.
-    const monthSlots = getSlotsBetween(slots, monthDays[0], addDays(monthDays.at(-1), 1));
-    return monthDays.map((day) => ({ day, people: getBusyPeople(monthSlots, day) }));
-  }, [date, slots]);
+function MiniMonth({ date, slots, proposals, onOpenMonth, onOpenDay }) {
+  const contents = useMemo(() => {
+    const isOutside = (day) => day.getMonth() !== date.getMonth();
+    // The days around the month belong to its neighbours, which show what is on them.
+    return getDayContents(getMonthDays(date), slots, proposals)
+      .map((content) => (isOutside(content.day) ? { day: content.day, people: [], events: [], isOutside: true } : content));
+  }, [date, slots, proposals]);
 
   return (
     <section className="mini-month">
@@ -91,24 +111,27 @@ function MiniMonth({ date, slots, onOpenMonth }) {
         {t('calendar.weekdayLetters').map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
       </div>
       <div className="mini-grid">
-        {days.map(({ day, people }) => {
-          const outside = day.getMonth() !== date.getMonth();
-          const title = people.length ? `${formatDate(day)}: ${people.map(describeBusyPerson).join(', ')}` : formatDate(day);
+        {contents.map((content) => {
+          const { day, people, events, isOutside } = content;
+          const marks = [...new Set(events.map((event) => event.calendarStatus)), ...(people.length > 0 ? ['busy'] : [])];
 
           return (
-            <div
+            <Day
+              content={content}
               className={[
                 'mini-day',
-                outside ? 'outside-month' : '',
-                people.length ? 'busy-hours-marker' : '',
+                isOutside ? 'outside-month' : '',
                 people.some((person) => !person.hours) ? 'busy-marker' : '',
               ].filter(Boolean).join(' ')}
+              onOpenDay={onOpenDay}
+              title={marks.length > 0 ? describeDay(content) : formatDate(day)}
+              // The Tab key skips up to 500 days here. The same days open from the month view.
+              tabIndex={marks.length > 0 ? -1 : undefined}
               key={day.toISOString()}
-              title={title}
-              aria-label={title}
             >
               {day.getDate()}
-            </div>
+              {marks.length > 0 && <span className="mini-marks">{marks.map((mark) => <i className={`mark ${mark}`} key={mark} />)}</span>}
+            </Day>
           );
         })}
       </div>
@@ -116,7 +139,7 @@ function MiniMonth({ date, slots, onOpenMonth }) {
   );
 }
 
-export function YearCalendar({ visibleDate, slots, onOpenMonth }) {
+export function YearCalendar({ visibleDate, slots, proposals, onOpenMonth, onOpenDay }) {
   const months = useMemo(
     () => Array.from({ length: 12 }, (_, month) => new Date(visibleDate.getFullYear(), month, 1)),
     [visibleDate],
@@ -129,14 +152,25 @@ export function YearCalendar({ visibleDate, slots, onOpenMonth }) {
           key={month.getMonth()}
           date={month}
           slots={slots}
+          proposals={proposals}
           onOpenMonth={onOpenMonth}
+          onOpenDay={onOpenDay}
         />
       ))}
     </div>
   );
 }
 
-export function EventsCalendar({ visibleDate, slots, proposals }) {
+// What the colours mean, where there is no room for names.
+export function CalendarLegend() {
+  return <ul className="calendar-legend">
+    <li><i className="mark pending" /> {t('events.status.voting')}</li>
+    <li><i className="mark accepted" /> {t('events.status.created')}</li>
+    <li><i className="mark busy" /> {t('calendar.busy')}</li>
+  </ul>;
+}
+
+export function EventsCalendar({ visibleDate, slots, proposals, onOpenEvent }) {
   const days = useMemo(
     () => getMonthActualDays(visibleDate)
       .map((date) => ({ date, items: getCalendarItemsForDate(slots, proposals, date) }))
@@ -158,36 +192,7 @@ export function EventsCalendar({ visibleDate, slots, proposals }) {
             </div>
             <small>{t('calendar.entryCount', { count: day.items.length })}</small>
           </div>
-          <div className="events-list">
-            {day.items.map((item) => {
-              if (item.type === 'busy') {
-                return (
-                  <article className="calendar-event busy" key={item.id}>
-                    <span className="event-kind busy">{t('calendar.busy')}</span>
-                    <div className="event-details">
-                      <b>{item.slot.username}</b>
-                      <span>{formatProposalDateRange(item.slot)}</span>
-                      {item.slot.repeat && <small>{describeRepeat(item.slot)}</small>}
-                    </div>
-                  </article>
-                );
-              }
-
-              return (
-                <article className={`calendar-event ${item.status}`} key={item.id}>
-                  <span className={`event-kind ${item.status}`}>
-                    {proposalStatusLabel(item.proposal)}
-                  </span>
-                  <div className="event-details">
-                    <b>{item.proposal.title}</b>
-                    <span>{formatProposalDateRange(item.proposal)}</span>
-                    <small>{t('events.author', { name: item.proposal.creator_username })}</small>
-                    <small>{t('events.participantList', { names: formatProposalParticipants(item.proposal) })}</small>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          <DayEntries items={day.items} onOpenEvent={onOpenEvent} />
         </section>
       ))}
     </div>
