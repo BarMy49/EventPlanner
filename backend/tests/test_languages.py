@@ -101,10 +101,10 @@ def test_each_person_gets_notifications_in_their_own_language(client, people, ev
     assert latest(carl) == ("Nowe głosowanie: Ognisko", "Autor: anna. Głosowanie trwa do 08.06.2099, 18:00.")
 
     changed = send(client, "PUT", f"/proposals/{proposal['id']}", anna, {**event, "dates": dates(10, 18)}).json()
-    assert latest(bob) == ("New dates: Ognisko", "Vote on the new dates by 10/06/2099, 02:00.")
+    assert latest(bob) == ("New dates: Ognisko", "Vote on the new dates by 10/06/2099, 00:00.")
     vote(client, bob, changed, "yes", "no")
     vote(client, carl, changed, "yes", "no")
-    assert latest(bob) == ("Created: Ognisko", "Date: 10/06/2099 - 11/06/2099.")
+    assert latest(bob) == ("Created: Ognisko", "Date: 10/06/2099.")
 
     other = create(client, anna, {**event, "title": "{date}"})
     send(client, "POST", f"/proposals/{other['id']}/close", anna, {"outcome": "cancelled"})

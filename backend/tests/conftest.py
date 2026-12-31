@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from passlib.context import CryptContext
 
-from app import auth as app_auth, store
+from app import attempts, auth as app_auth, store
 from app.main import app
 
 # Real password hashing is slow on purpose. This makes the tests three times as fast.
@@ -19,6 +19,8 @@ def data_file(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_FILE", raising=False)
     monkeypatch.setenv("ADMIN_USERNAME", "admin")
     monkeypatch.setenv("ADMIN_PASSWORD", "admin123")
+    monkeypatch.setenv("ALLOW_PUBLIC_SECRETS", "true")
+    attempts._attempts.clear()
     return path
 
 
@@ -41,24 +43,29 @@ def admin_headers(client):
 
 def register(client, username, password="password1", in_shared_group=True):
     """Creates an account. People see each other by default, because they all join one group."""
-    response = client.post("/auth/register", json={"username": username, "password": password})
+    with store.transaction() as data:
+        shared_group(data)
+    response = client.post("/auth/register", json={"username": username, "password": password, "invite_code": "shared"})
     assert response.status_code == 200, response.text
-    if in_shared_group:
-        join_shared_group(response.json()["id"])
+    with store.transaction() as data:
+        group = shared_group(data)
+        if in_shared_group:
+            group["member_user_ids"].append(response.json()["id"])
+        elif not group["member_user_ids"]:
+            data["groups"].remove(group)
     return response.json()
 
 
-def join_shared_group(user_id):
-    with store.transaction() as data:
-        group = next((item for item in data["groups"] if item["name"] == "Wspólna"), None)
-        if not group:
-            group = {
-                "id": data["next_group_id"], "name": "Wspólna", "owner_user_id": None, "invite_code": "shared",
-                "created_at": "2026-01-01T00:00:00+00:00", "member_user_ids": [],
-            }
-            data["next_group_id"] += 1
-            data["groups"].append(group)
-        group["member_user_ids"].append(user_id)
+def shared_group(data):
+    group = next((item for item in data["groups"] if item["invite_code"] == "shared"), None)
+    if not group:
+        group = {
+            "id": data["next_group_id"], "name": "Wspólna", "owner_user_id": None, "invite_code": "shared",
+            "created_at": "2026-01-01T00:00:00+00:00", "member_user_ids": [],
+        }
+        data["next_group_id"] += 1
+        data["groups"].append(group)
+    return group
 
 
 def day(number, hour=0):

@@ -109,12 +109,12 @@ export function useAppData() {
     await startSession(login.access_token);
   }
 
-  async function submitAuth({ mode, username, password }) {
+  async function submitAuth({ mode, username, password, inviteCode }) {
     setMessage('');
     const cleanUsername = username.trim();
     try {
       if (mode === 'register') {
-        await request('/auth/register', { method: 'POST', json: { username: cleanUsername, password } });
+        await request('/auth/register', { method: 'POST', json: { username: cleanUsername, password, invite_code: inviteCode } });
       }
       const form = new URLSearchParams();
       form.append('username', cleanUsername);

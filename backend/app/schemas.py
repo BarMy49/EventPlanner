@@ -1,7 +1,9 @@
 from datetime import date, datetime, time, timezone
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator, AwareDatetime, BaseModel, Discriminator, Field, StringConstraints, Tag, field_validator, model_validator,
+)
 from .i18n import TEXTS, t
 
 def check_time_zone(name: str) -> str:
@@ -16,12 +18,27 @@ PlannerDate = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 1, 1))]
 PlannerDateTime = Annotated[AwareDatetime, Field(
     ge=datetime(2000, 1, 1, tzinfo=timezone.utc), le=datetime(2100, 1, 1, tzinfo=timezone.utc),
 )]
+
+def date_or_time(value: Any) -> str:
+    is_date = len(value) == len("2026-06-10") if isinstance(value, str) else type(value) is date
+    return "date" if is_date else "time"
+
+# All-day dates are plain dates, and end on the day after the last one. Older versions of the interface
+# send midnight as a time instead. Dates with hours are times with a time zone. See dates.py.
+PlannerDateOrTime = Annotated[
+    Annotated[PlannerDate, Tag("date")] | Annotated[PlannerDateTime, Tag("time")], Discriminator(date_or_time),
+]
 # An IANA name such as Europe/Warsaw. Without one, the server uses EVENT_TIME_ZONE.
 TimeZoneName = Annotated[str, AfterValidator(check_time_zone)]
 
+# Spaces around a name do not count, also not towards its length.
+Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80)]
+
 class UserCreate(BaseModel):
-    username: str = Field(min_length=3, max_length=80)
+    username: Username
     password: str = Field(min_length=6, max_length=128)
+    # From the invite link of a group.
+    invite_code: str = Field(default="", max_length=200)
 
 class Token(BaseModel):
     access_token: str
@@ -50,21 +67,21 @@ class LanguageChoice(BaseModel):
         return value
 
 class UserAdminCreate(BaseModel):
-    username: str = Field(min_length=3, max_length=80)
+    username: Username
     password: str = Field(min_length=6, max_length=128)
     is_admin: bool = False
     group_id: int | None = None
 
 class UserAdminUpdate(BaseModel):
-    username: str | None = Field(default=None, min_length=3, max_length=80)
+    username: Username | None = None
     password: str | None = Field(default=None, min_length=6, max_length=128)
     is_admin: bool | None = None
 
 BusyRepeat = Literal["weekdays", "weekly", "biweekly", "monthly"]
 
 class BusySlotCreate(BaseModel):
-    start_time: PlannerDateTime
-    end_time: PlannerDateTime
+    start_time: PlannerDateOrTime
+    end_time: PlannerDateOrTime
     user_id: int | None = None
     is_all_day: bool = True
     repeat: BusyRepeat | None = None
@@ -79,8 +96,8 @@ class BusySlotOut(BaseModel):
     id: int
     user_id: int
     username: str
-    start_time: datetime
-    end_time: datetime
+    start_time: date | datetime
+    end_time: date | datetime
     is_all_day: bool
     repeat: BusyRepeat | None = None
     repeat_until: date | None = None
@@ -91,8 +108,8 @@ class CommonBusyOut(BaseModel):
     users: list[str]
 
 class ProposalDateIn(BaseModel):
-    start_time: PlannerDateTime
-    end_time: PlannerDateTime
+    start_time: PlannerDateOrTime
+    end_time: PlannerDateOrTime
 
 class ProposalInput(BaseModel):
     title: str = Field(min_length=3, max_length=120)
@@ -111,14 +128,14 @@ class ProposalInput(BaseModel):
 
 class ConflictQuery(BaseModel):
     participant_user_ids: list[int]
-    start_time: PlannerDateTime
-    end_time: PlannerDateTime
+    start_time: PlannerDateOrTime
+    end_time: PlannerDateOrTime
 
 class ConflictOut(BaseModel):
     user_id: int
     username: str
-    start_time: datetime
-    end_time: datetime
+    start_time: date | datetime
+    end_time: date | datetime
     is_all_day: bool
     # Set when the person has another event at that time and the current user can see it.
     event_title: str | None = None
@@ -137,8 +154,8 @@ class SuggestionQuery(BaseModel):
     time_zone: TimeZoneName | None = None
 
 class SuggestionOut(BaseModel):
-    start_time: datetime
-    end_time: datetime
+    start_time: date | datetime
+    end_time: date | datetime
     # For events with set hours: the end of the free period, so the event can also start later.
     free_until: datetime | None = None
 
@@ -167,8 +184,8 @@ class ProposalResults(BaseModel):
 
 class ProposalDateOut(BaseModel):
     id: int
-    start_time: datetime
-    end_time: datetime
+    start_time: date | datetime
+    end_time: date | datetime
     my_vote: Literal["yes", "no"] | None = None
     results: ProposalResults | None = None
 
@@ -178,8 +195,8 @@ class ProposalOut(BaseModel):
     creator_username: str
     title: str
     # The chosen date of a created event, otherwise its first date.
-    start_time: datetime
-    end_time: datetime
+    start_time: date | datetime
+    end_time: date | datetime
     is_all_day: bool = True
     dates: list[ProposalDateOut]
     chosen_date_id: int | None = None

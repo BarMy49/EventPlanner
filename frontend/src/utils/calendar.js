@@ -48,6 +48,12 @@ export function fromDateInputValue(value) {
   return new Date(year, month - 1, day);
 }
 
+// Reads a start or end time from the API. All-day dates are plain, such as "2026-06-10", so that they are
+// the same day in every time zone. Here they become midnight in the time zone of the browser.
+export function parseTime(value) {
+  return value.length === '2026-06-10'.length ? fromDateInputValue(value) : new Date(value);
+}
+
 export function formatDate(date) {
   return DATE_FORMATTER.format(date);
 }
@@ -74,14 +80,14 @@ export function getMonthActualDays(date) {
 }
 
 export function getSlotsBetween(slots, start, end) {
-  return slots.filter((slot) => new Date(slot.start_time) < end && new Date(slot.end_time) > start);
+  return slots.filter((slot) => parseTime(slot.start_time) < end && parseTime(slot.end_time) > start);
 }
 
 export function getSlotsForDate(slots, date) {
   const dayStart = startOfDay(date);
 
   return getSlotsBetween(slots, dayStart, addDays(dayStart, 1))
-    .sort((a, b) => new Date(a.start_time) - new Date(b.start_time) || a.username.localeCompare(b.username));
+    .sort((a, b) => parseTime(a.start_time) - parseTime(b.start_time) || a.username.localeCompare(b.username));
 }
 
 export function proposalCalendarStatus(proposal) {
@@ -115,8 +121,8 @@ export function getProposalsForDate(proposals, date) {
         .filter((option) => proposal.status === 'open' || option.id === proposal.chosen_date_id)
         .map((option) => ({ ...proposal, start_time: option.start_time, end_time: option.end_time, calendarKey: `proposal-${proposal.id}-${option.id}` }))
     ))
-    .filter((proposal) => new Date(proposal.start_time) < dayEnd && new Date(proposal.end_time) > dayStart)
-    .sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
+    .filter((proposal) => parseTime(proposal.start_time) < dayEnd && parseTime(proposal.end_time) > dayStart)
+    .sort((a, b) => parseTime(a.start_time) - parseTime(b.start_time));
 }
 
 export function getCalendarItemsForDate(slots, proposals, date) {
@@ -138,13 +144,13 @@ export function getCalendarItemsForDate(slots, proposals, date) {
   }));
 
   return [...busyItems, ...proposalItems].sort((a, b) => (
-    new Date(a.start_time) - new Date(b.start_time)
+    parseTime(a.start_time) - parseTime(b.start_time)
     || a.type.localeCompare(b.type)
   ));
 }
 
 export function displayEndDate(endTime) {
-  const end = new Date(endTime);
+  const end = parseTime(endTime);
   if (
     end.getHours() === 0
     && end.getMinutes() === 0
@@ -157,7 +163,7 @@ export function displayEndDate(endTime) {
 }
 
 export function formatSlotDateRange(slot) {
-  const startDate = startOfDay(new Date(slot.start_time));
+  const startDate = startOfDay(parseTime(slot.start_time));
   const endDate = displayEndDate(slot.end_time);
   return isSameDay(startDate, endDate)
     ? formatDate(startDate)
@@ -178,7 +184,8 @@ export function updateRangeEnd(nextEnd, currentStart, setStartValue, setEndValue
   }
 }
 
-// Turns date and time inputs into the times sent to the API. Whole days include the last one.
+// Turns date and time inputs into what the API expects: times, or plain dates for whole days. The end of
+// whole days is the day after the last one.
 export function buildDateRange({ start, end, isAllDay, startTime, endTime }) {
   const startDate = fromDateInputValue(start);
   let endDate = fromDateInputValue(end);
@@ -191,6 +198,7 @@ export function buildDateRange({ start, end, isAllDay, startTime, endTime }) {
   if (!(endDate > startDate)) {
     throw new Error(t('events.errors.endBeforeStart'));
   }
+  if (isAllDay) return { start_time: start, end_time: toDateInputValue(endDate) };
   return { start_time: startDate.toISOString(), end_time: endDate.toISOString() };
 }
 
@@ -203,8 +211,8 @@ export function formatProposalParticipants(proposal) {
 }
 
 export function formatProposalDateRange(proposal) {
-  const startDate = new Date(proposal.start_time);
-  const endDate = new Date(proposal.end_time);
+  const startDate = parseTime(proposal.start_time);
+  const endDate = parseTime(proposal.end_time);
 
   if (proposal.is_all_day === false) {
     const start = `${formatDate(startDate)}, ${formatTime(startDate)}`;

@@ -6,7 +6,8 @@ from .conftest import auth, register
 def test_register_login_and_reject_duplicate_user(client):
     created = register(client, "anna")
     assert created["username"] == "anna"
-    assert client.post("/auth/register", json={"username": "anna", "password": "password1"}).status_code == 409
+    again = {"username": "anna", "password": "password1", "invite_code": "shared"}
+    assert client.post("/auth/register", json=again).status_code == 409
     assert client.get("/users/me", headers=auth(client, "anna", "password1")).json()["username"] == "anna"
 
 

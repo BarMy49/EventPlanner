@@ -1,10 +1,12 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from .schemas import UserOut, BusySlotCreate, BusySlotOut, ProposalDateOut, ProposalOut
 from .auth import hash_password, set_password, verify_password
-from .store import parse_time, transaction
-from .config import admin_credentials, event_time_zone
+from .dates import parse_date_or_time, to_time, whole_days
+from .names import name_key
+from .store import find_user_by_username, parse_time, transaction
+from .config import PUBLIC_ADMIN_PASSWORDS, admin_credentials, event_time_zone, public_secrets_allowed
 from .groups import visible_user_ids
 from .i18n import t
 
@@ -17,30 +19,42 @@ def slot_public(slot: dict, users_by_id: dict[int, dict]) -> BusySlotOut:
         id=slot["id"],
         user_id=slot["user_id"],
         username=user["username"] if user else t("unknown_user"),
-        start_time=parse_time(slot["start_time"]),
-        end_time=parse_time(slot["end_time"]),
+        start_time=parse_date_or_time(slot["start_time"]),
+        end_time=parse_date_or_time(slot["end_time"]),
         is_all_day=slot["is_all_day"],
         repeat=slot["repeat"],
         repeat_until=slot["repeat_until"],
     )
 
+def saved_period(start: date | datetime, end: date | datetime, is_all_day: bool) -> tuple[str, str]:
+    """The saved form of one date from a request: plain dates if it is all-day, otherwise times."""
+    if to_time(end) <= to_time(start):
+        raise HTTPException(status_code=400, detail=t("errors.end_before_start"))
+    if is_all_day:
+        start, end = whole_days(start, end)
+    elif not (isinstance(start, datetime) and isinstance(end, datetime)):
+        raise HTTPException(status_code=400, detail=t("errors.hours_required"))
+    return start.isoformat(), end.isoformat()
+
 def slot_fields(data: BusySlotCreate) -> dict:
     """The saved form of the dates in a busy slot request."""
-    if data.end_time <= data.start_time:
-        raise HTTPException(status_code=400, detail=t("errors.end_before_start"))
+    start_time, end_time = saved_period(data.start_time, data.end_time, data.is_all_day)
     fields = {
-        "start_time": data.start_time.isoformat(),
-        "end_time": data.end_time.isoformat(),
+        "start_time": start_time,
+        "end_time": end_time,
         "is_all_day": data.is_all_day,
         "repeat": data.repeat,
         "repeat_until": None,
         "time_zone": None,
     }
     if data.repeat:
-        # Kept with the slot, so that repeats stay at the same local time all year.
-        fields["time_zone"] = data.time_zone or event_time_zone()
+        first_day = parse_date_or_time(start_time)
+        if not data.is_all_day:
+            # Kept with the slot, so that repeats stay at the same local time all year.
+            fields["time_zone"] = data.time_zone or event_time_zone()
+            first_day = first_day.astimezone(ZoneInfo(fields["time_zone"])).date()
         if data.repeat_until:
-            if data.repeat_until < data.start_time.astimezone(ZoneInfo(fields["time_zone"])).date():
+            if data.repeat_until < first_day:
                 raise HTTPException(status_code=400, detail=t("errors.repeat_ends_too_early"))
             fields["repeat_until"] = data.repeat_until.isoformat()
     return fields
@@ -59,7 +73,7 @@ def find_user_by_id(store: dict, user_id: int) -> dict:
     return user
 
 def ensure_unique_username(store: dict, username: str, except_user_id: int | None = None) -> None:
-    if any(user["username"] == username and user["id"] != except_user_id for user in store["users"]):
+    if any(name_key(user["username"]) == name_key(username) and user["id"] != except_user_id for user in store["users"]):
         raise HTTPException(status_code=409, detail=t("errors.username_taken"))
 
 def admin_count(store: dict) -> int:
@@ -183,19 +197,17 @@ def close_proposal_if_all_voted(proposal: dict) -> bool:
     close_proposal_record(proposal)
     return True
 
-def set_proposal_dates(store: dict, proposal: dict, dates: list[tuple[datetime, datetime]]) -> list[dict]:
+def set_proposal_dates(store: dict, proposal: dict, dates: list[tuple[str, str]]) -> list[dict]:
     """Replaces the proposed dates and returns the removed ones. Unchanged dates keep their ID and votes."""
     before = {(parse_time(date["start_time"]), parse_time(date["end_time"])): date for date in proposal["dates"]}
     after = []
-    for start_time, end_time in sorted(set(dates)):
-        date = before.pop((start_time, end_time), None)
+    for period, (start_time, end_time) in sorted({tuple(map(parse_time, date)): date for date in dates}.items()):
+        date = before.pop(period, None)
         if not date:
-            date = {
-                "id": store["next_date_id"],
-                "start_time": start_time.isoformat(),
-                "end_time": end_time.isoformat(),
-            }
+            date = {"id": store["next_date_id"]}
             store["next_date_id"] += 1
+        # A date can stay the same but change its form, when an event becomes all-day or stops being that.
+        date.update(start_time=start_time, end_time=end_time)
         after.append(date)
     proposal["dates"] = after
     return list(before.values())
@@ -251,14 +263,14 @@ def proposal_public(proposal: dict, users_by_id: dict[int, dict], current_user: 
         creator_user_id=proposal["creator_user_id"],
         creator_username=creator["username"] if creator else t("unknown_user"),
         title=proposal["title"],
-        start_time=parse_time(main_date["start_time"]),
-        end_time=parse_time(main_date["end_time"]),
+        start_time=parse_date_or_time(main_date["start_time"]),
+        end_time=parse_date_or_time(main_date["end_time"]),
         is_all_day=proposal["is_all_day"],
         dates=[
             ProposalDateOut(
                 id=date["id"],
-                start_time=parse_time(date["start_time"]),
-                end_time=parse_time(date["end_time"]),
+                start_time=parse_date_or_time(date["start_time"]),
+                end_time=parse_date_or_time(date["end_time"]),
                 my_vote=vote_for(proposal, current_user["id"], date["id"]) if is_participant else None,
                 results=None if is_open else date_results(proposal, date),
             )
@@ -296,7 +308,7 @@ def require_proposal_date(proposal: dict, date_id: int) -> None:
 def ensure_admin_user() -> None:
     username, password = admin_credentials()
     with transaction() as store:
-        admin = next((u for u in store["users"] if u["username"] == username), None)
+        admin = find_user_by_username(store, username)
 
         if not admin:
             admin = {"id": store["next_user_id"], "username": username}
@@ -310,3 +322,13 @@ def ensure_admin_user() -> None:
         if not applied_hash or not verify_password(password, applied_hash):
             admin["env_password_hash"] = hash_password(password)
             set_password(admin, admin["env_password_hash"])
+
+        # An example password that was replaced in the app since then does no harm.
+        is_public = password in PUBLIC_ADMIN_PASSWORDS and not public_secrets_allowed()
+        if is_public and verify_password(password, admin["password_hash"]):
+            raise RuntimeError(
+                f"The admin account {admin['username']} has an example password that anyone can read in the public "
+                "repository. Set ADMIN_PASSWORD in .env to a password of your own, then start the app again. "
+                "No data is lost. If you run the app only on your own computer, you can set "
+                "ALLOW_PUBLIC_SECRETS=true instead."
+            )

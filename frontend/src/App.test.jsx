@@ -51,6 +51,32 @@ describe('App', () => {
     expect(requests.at(-1).headers.Authorization).toBe('Bearer token-1');
   });
 
+  it('offers a new account only to someone with a valid invite', async () => {
+    answers['POST /groups/invite'] = { name: 'Rodzina' };
+    render(<App />);
+    expect(await screen.findByText(/Poproś o link z zaproszeniem/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Zarejestruj się/ })).toBeNull();
+    cleanup();
+
+    window.location.hash = '#invite=abc';
+    render(<App />);
+    await screen.findByText(/Zaproszenie do grupy „Rodzina”/);
+    fireEvent.change(screen.getByLabelText('Nazwa użytkownika'), { target: { value: 'anna' } });
+    fireEvent.change(screen.getByLabelText('Hasło'), { target: { value: 'password1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Utwórz konto' }));
+    await appShown();
+    const { body } = requests.find(({ path }) => path === '/auth/register');
+    expect(JSON.parse(body)).toEqual({ username: 'anna', password: 'password1', invite_code: 'abc' });
+    cleanup();
+
+    localStorage.clear();
+    answers['POST /groups/invite'] = { status: 404, detail: 'Nieaktualne' };
+    render(<App />);
+    await screen.findByText('Nieaktualne');
+    expect(screen.queryByRole('button', { name: 'Utwórz konto' })).toBeNull();
+    window.location.hash = '';
+  });
+
   it('loads everything once after a login', async () => {
     render(<App />);
     logIn();

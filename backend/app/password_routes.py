@@ -4,6 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from .attempts import MAX_PER_NAME_AND_ADDRESS, limited_attempts
 from .auth import create_access_token, get_current_user, hash_password, set_password, verify_password
 from .helpers import find_user_by_id, require_admin
 from .i18n import t
@@ -20,8 +21,9 @@ router = APIRouter()
 @router.post("/users/me/password", response_model=Token)
 def change_own_password(data: PasswordChange, current_user: dict = Depends(get_current_user)):
     """Logs out all other devices. The returned token keeps this one logged in."""
-    if not verify_password(data.current_password, current_user["password_hash"]):
-        raise HTTPException(status_code=400, detail=t("errors.wrong_current_password"))
+    with limited_attempts({("password change", current_user["id"]): MAX_PER_NAME_AND_ADDRESS}):
+        if not verify_password(data.current_password, current_user["password_hash"]):
+            raise HTTPException(status_code=400, detail=t("errors.wrong_current_password"))
     password_hash = hash_password(data.new_password)
     with transaction() as store:
         user = find_user_by_id(store, current_user["id"])

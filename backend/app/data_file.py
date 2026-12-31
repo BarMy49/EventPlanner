@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .dates import parse_time, whole_days
+from .names import trim_usernames
+
 
 def read_data_file(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as f:
@@ -35,9 +38,11 @@ def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
                 elif isinstance(link, dict) and link.get("event_id"):
                     normalized_links[str(proposal_id)] = link
             calendar["event_links"] = normalized_links
+    trim_usernames(data["users"])
 
     for slot in data["busy_slots"]:
         slot.setdefault("is_all_day", True)
+        _use_plain_dates(slot, slot["is_all_day"])
 
     for proposal in data["proposals"]:
         proposal.setdefault("status", "open")
@@ -61,6 +66,7 @@ def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
             "start_time": proposal.pop("start_time"),
             "end_time": proposal.pop("end_time"),
         }]
+        _use_plain_dates(proposal["dates"][0], proposal["is_all_day"])
         for vote in proposal["votes"]:
             vote["date_id"] = proposal["id"]
 
@@ -87,3 +93,10 @@ def normalize_data(data: dict[str, Any]) -> dict[str, Any]:
     data["next_notification_id"] = 1
 
     return data
+
+
+def _use_plain_dates(record: dict[str, Any], is_all_day: bool) -> None:
+    """All-day dates were saved as midnight in the time zone of whoever added them. See dates.py."""
+    if is_all_day:
+        first_day, end = whole_days(parse_time(record["start_time"]), parse_time(record["end_time"]))
+        record.update(start_time=first_day.isoformat(), end_time=end.isoformat())

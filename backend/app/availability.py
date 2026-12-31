@@ -11,6 +11,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from itertools import count
 from zoneinfo import ZoneInfo
 
+from .dates import event_zone
 from .helpers import chosen_date, vote_for
 from .store import parse_time
 
@@ -22,7 +23,7 @@ Period = tuple[datetime, datetime]
 def occurrences(record: dict, start: datetime, end: datetime) -> Iterator[Period]:
     """The dates of a busy slot or an event that overlap the given period, in order.
 
-    A repeating slot keeps its local clock time when the clocks change.
+    A repeating slot keeps its local clock time when the clocks change. All-day slots have no zone.
     """
     first_start, first_end = parse_time(record["start_time"]), parse_time(record["end_time"])
     if not record.get("repeat"):
@@ -30,7 +31,7 @@ def occurrences(record: dict, start: datetime, end: datetime) -> Iterator[Period
             yield first_start, first_end
         return
 
-    zone = ZoneInfo(record["time_zone"])
+    zone = ZoneInfo(record["time_zone"]) if record["time_zone"] else event_zone()
     local_start = first_start.astimezone(zone).replace(tzinfo=None)
     length = first_end.astimezone(zone).replace(tzinfo=None) - local_start
     last_day = date.fromisoformat(record["repeat_until"]) if record["repeat_until"] else date.max

@@ -67,6 +67,7 @@ def test_common_busy_dates_join_only_ranges_that_touch(client, admin_headers):
 
     common = client.get("/busy/common", headers=admin_headers).json()
     assert [(item["start_time"][:10], item["end_time"][:10], item["users"]) for item in common] == [
-        ("2027-01-10", "2027-01-14", ["anna", "bob"]),
-        ("2027-02-10", "2027-02-12", ["anna"]),
+        # From midnight to midnight in Warsaw.
+        ("2027-01-09", "2027-01-13", ["anna", "bob"]),
+        ("2027-02-09", "2027-02-11", ["anna"]),
     ]

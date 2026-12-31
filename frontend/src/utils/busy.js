@@ -1,7 +1,7 @@
 import { t } from '../i18n.js';
 import {
   DAY_NAME_FORMATTER, addDays, buildDateRange, displayEndDate, formatDate, formatTime, fromDateInputValue, getSlotsBetween,
-  startOfDay, toDateInputValue,
+  parseTime, startOfDay, toDateInputValue,
 } from './calendar.js';
 
 // The dates the API accepts. The limits catch typos in the year.
@@ -20,8 +20,8 @@ export function newBusyDates() {
 }
 
 export function busyDatesFromSlot(slot) {
-  const start = new Date(slot.start_time);
-  const end = new Date(slot.end_time);
+  const start = parseTime(slot.start_time);
+  const end = parseTime(slot.end_time);
   return {
     ...newBusyDates(),
     start: toDateInputValue(start),
@@ -49,7 +49,7 @@ export function buildBusyPayload(dates, userId) {
 
 export function describeRepeat(slot) {
   if (!slot.repeat) return '';
-  const repeat = t(`repeat.describe.${slot.repeat}`, { day: DAY_NAME_FORMATTER.format(new Date(slot.start_time)) });
+  const repeat = t(`repeat.describe.${slot.repeat}`, { day: DAY_NAME_FORMATTER.format(parseTime(slot.start_time)) });
   if (!slot.repeat_until) return repeat;
   return t('repeat.describe.until', { repeat, date: formatDate(fromDateInputValue(slot.repeat_until)) });
 }
@@ -65,8 +65,8 @@ function formatHours(start, end, dayStart, dayEnd) {
 
 // The hours that an event takes on the given day, such as "17-19". Empty if it takes the whole day.
 export function getHoursOnDay({ start_time, end_time, is_all_day }, date) {
-  const start = new Date(start_time);
-  const end = new Date(end_time);
+  const start = parseTime(start_time);
+  const end = parseTime(end_time);
   const dayStart = startOfDay(date);
   const dayEnd = addDays(dayStart, 1);
   return is_all_day || (start <= dayStart && end >= dayEnd) ? '' : formatHours(start, end, dayStart, dayEnd);
@@ -79,8 +79,8 @@ export function getBusyPeople(slots, date) {
   const people = new Map();
 
   getSlotsBetween(slots, dayStart, dayEnd).forEach((slot) => {
-    const start = new Date(slot.start_time);
-    const end = new Date(slot.end_time);
+    const start = parseTime(slot.start_time);
+    const end = parseTime(slot.end_time);
     const person = people.get(slot.username) || { username: slot.username, allDay: false, periods: [] };
     if (slot.is_all_day || (start <= dayStart && end >= dayEnd)) person.allDay = true;
     person.periods.push([start, end]);

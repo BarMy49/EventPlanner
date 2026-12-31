@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const tempDir = mkdtempSync(join(tmpdir(), 'event-planner-e2e-'));
 const common = { stdio: 'inherit' };
-const backend = spawn(process.env.PYTHON || 'python', ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8001'], { ...common, cwd: '../backend', env: { ...process.env, DATA_FILE: join(tempDir, 'data.json'), CORS_ORIGINS: 'http://127.0.0.1:4173' } });
+const backend = spawn(process.env.PYTHON || 'python', ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8001'], { ...common, cwd: '../backend', env: { ...process.env, DATA_FILE: join(tempDir, 'data.json'), CORS_ORIGINS: 'http://127.0.0.1:4173', ALLOW_PUBLIC_SECRETS: 'true' } });
 let frontend;
 function cleanup() { backend.kill(); frontend?.kill(); rmSync(tempDir, { recursive: true, force: true }); }
 process.on('SIGINT', () => { cleanup(); process.exit(0); });

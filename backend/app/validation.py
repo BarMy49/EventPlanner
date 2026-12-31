@@ -17,7 +17,9 @@ def _describe(error: dict) -> str:
     if error["type"] == "value_error":
         # From a check in schemas.py, which writes the whole message itself.
         return str(values["error"])
-    field = next((part for part in reversed(error["loc"]) if isinstance(part, str)), "")
+    # A value of several possible types has the name of a type after the name of its field.
+    names = [part for part in reversed(error["loc"]) if isinstance(part, str)]
+    field = next((name for name in names if find_text(f"fields.{name}", DEFAULT_LANGUAGE)), names[0] if names else "")
     label = f"fields.{field}"
     key = f"validation.{error['type']}"
     return t(

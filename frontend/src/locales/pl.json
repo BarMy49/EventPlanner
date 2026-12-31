@@ -51,6 +51,7 @@
     "signUp": "Utwórz konto",
     "switchToSignUp": "Nie masz konta? Zarejestruj się",
     "switchToLogIn": "Masz konto? Zaloguj się",
+    "signUpNeedsInvite": "Nie masz konta? Poproś o link z zaproszeniem do grupy.",
     "inviteText": "Utwórz konto albo zaloguj się, żeby dołączyć.",
     "forgotPassword": "Nie pamiętasz hasła?",
     "forgotPasswordHelp": "Poproś administratora o link do ustawienia nowego hasła. Link działa raz, przez 24 godziny.",

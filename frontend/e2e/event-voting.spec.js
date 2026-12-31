@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { register } from './helpers.js';
 
-const PASSWORD = 'password1';
 // The first month that starts after next month, so that every date below is in the future.
 const now = new Date();
 const month = new Date(now.getFullYear(), now.getMonth() + 2, 1);
@@ -11,20 +11,15 @@ const shown = (day) => `${pad(day)}.${pad(month.getMonth() + 1)}.${month.getFull
 const openEvents = (page) => page.locator('.side-tabs').getByRole('button', { name: 'Wydarzenia' }).click();
 const eventCalled = (page, title) => page.locator('.proposal-item', { hasText: title });
 
-async function register(browser, name) {
+async function registerInNewBrowser(browser, name) {
   const page = await (await browser.newContext()).newPage();
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Zarejestruj się' }).click();
-  await page.getByLabel('Nazwa użytkownika').first().fill(name);
-  await page.getByLabel('Hasło').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Utwórz konto' }).click();
-  await expect(page.getByRole('button', { name: 'Wyloguj' })).toBeVisible();
+  await register(page, name);
   return page;
 }
 
 // Three people in one group, each in their own browser. The first one plans the events.
 async function openGroup(browser, names) {
-  const [author, ...others] = await Promise.all(names.map((name) => register(browser, name)));
+  const [author, ...others] = await Promise.all(names.map((name) => registerInNewBrowser(browser, name)));
   await author.locator('.side-tabs').getByRole('button', { name: 'Grupy' }).click();
   await author.getByLabel('Nowa grupa').fill('Ekipa');
   await author.getByRole('button', { name: 'Utwórz grupę' }).click();

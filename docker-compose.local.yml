@@ -12,6 +12,8 @@ services:
     build:
       context: ./backend
     environment:
+      # Without this, the app refuses to start with the public values below.
+      ALLOW_PUBLIC_SECRETS: "true"
       SECRET_KEY: local-only-not-a-secret
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: admin123
