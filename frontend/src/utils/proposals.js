@@ -1,6 +1,6 @@
 import { t } from '../i18n.js';
 import { busyDatesFromSlot, newBusyDates } from './busy.js';
-import { addDays, buildDateRange, formatDate, formatTime, fromDateInputValue, toDateInputValue } from './calendar.js';
+import { addDays, buildDateRange, formatDate, formatTime, fromDateInputValue, parseTime, toDateInputValue } from './calendar.js';
 
 // The fields of one proposed date in the event form.
 export function newDateRow() {
@@ -35,8 +35,8 @@ export function buildProposalPayload({ title, dates, isAllDay, deadline, partici
 
   const now = new Date();
   const ranges = dates.map((date) => buildDateRange({ ...date, isAllDay }));
-  const firstStart = new Date(ranges.map((range) => range.start_time).sort()[0]);
-  const firstEnd = new Date(ranges.map((range) => range.end_time).sort()[0]);
+  const firstStart = new Date(Math.min(...ranges.map((range) => parseTime(range.start_time))));
+  const firstEnd = new Date(Math.min(...ranges.map((range) => parseTime(range.end_time))));
   if (firstEnd <= now) {
     throw new Error(t('events.errors.inThePast'));
   }

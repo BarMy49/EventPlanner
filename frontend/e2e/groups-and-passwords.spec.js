@@ -1,17 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { register } from './helpers.js';
 
 const PASSWORD = 'password1';
 
 async function openPanel(page, name) {
   await page.locator('.side-tabs').getByRole('button', { name }).click();
-}
-
-async function register(page, username) {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Zarejestruj się' }).click();
-  await fillLogin(page, username, PASSWORD);
-  await page.getByRole('button', { name: 'Utwórz konto' }).click();
-  await expect(page.getByRole('button', { name: 'Wyloguj' })).toBeVisible();
 }
 
 async function logIn(page, username, password) {
@@ -36,6 +29,9 @@ test('people see each other only after joining the same group', async ({ page, b
   await expect(page.getByText('Nie należysz jeszcze do żadnej grupy')).toHaveCount(0);
 
   const other = await (await browser.newContext()).newPage();
+  await other.goto('/');
+  await expect(other.getByText('Nie masz konta? Poproś o link z zaproszeniem do grupy.')).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Zarejestruj się' })).toHaveCount(0);
   await other.goto(invite);
   await expect(other.getByText('Zaproszenie do grupy „Rodzina”')).toBeVisible();
   await fillLogin(other, 'henryk', PASSWORD);

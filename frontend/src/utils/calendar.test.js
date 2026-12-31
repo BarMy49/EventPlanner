@@ -1,15 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { buildDateRange, getProposalsForDate, proposalCalendarStatus, proposalStatusLabel } from './calendar.js';
+import { buildDateRange, getProposalsForDate, getSlotsForDate, proposalCalendarStatus, proposalStatusLabel } from './calendar.js';
 
 describe('calendar utilities', () => {
   it('turns date inputs into an API range that includes the last whole day', () => {
     const days = { start: '2026-05-10', end: '2026-05-12', startTime: '18:30', endTime: '01:00' };
-    expect(buildDateRange({ ...days, isAllDay: true })).toEqual({
-      start_time: new Date(2026, 4, 10).toISOString(), end_time: new Date(2026, 4, 13).toISOString(),
-    });
+    expect(buildDateRange({ ...days, isAllDay: true })).toEqual({ start_time: '2026-05-10', end_time: '2026-05-13' });
     expect(buildDateRange({ ...days, isAllDay: false })).toEqual({
       start_time: new Date(2026, 4, 10, 18, 30).toISOString(), end_time: new Date(2026, 4, 12, 1).toISOString(),
     });
+  });
+
+  it('shows a whole day on that day in every time zone', () => {
+    const slot = { id: 1, username: 'anna', is_all_day: true, start_time: '2026-05-10', end_time: '2026-05-11' };
+    const zone = process.env.TZ;
+    try {
+      for (const name of ['America/Los_Angeles', 'Europe/Warsaw', 'Europe/Kyiv', 'Asia/Tokyo']) {
+        process.env.TZ = name;
+        expect([9, 10, 11].map((number) => getSlotsForDate([slot], new Date(2026, 4, number)).length), name).toEqual([0, 1, 0]);
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
   });
 
   it('refuses a range that ends before it starts or has an empty field', () => {

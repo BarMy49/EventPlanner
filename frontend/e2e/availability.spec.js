@@ -84,3 +84,23 @@ test('busy hours repeat, and events are planned around them', async ({ page }) =
   await edit.getByRole('button', { name: 'Zapisz' }).click();
   await expect(page.locator('.busy-day .busy-users span', { hasText: 'zosia' })).toHaveCount(3);
 });
+
+test('a whole day stays the same day for people in other time zones', async ({ browser }) => {
+  const inZone = async (timezoneId) => {
+    const page = await (await browser.newContext({ timezoneId })).newPage();
+    await logIn(page);
+    return page;
+  };
+  const kyiv = await inZone('Europe/Kyiv');
+  const form = kyiv.locator('.slot-form');
+  await form.getByLabel('Od', { exact: true }).fill('2028-06-10');
+  await form.getByLabel('Do', { exact: true }).fill('2028-06-10');
+  await form.getByRole('button', { name: 'Dodaj', exact: true }).click();
+  await expect(kyiv.locator('.slot-item', { hasText: '10.06.2028' })).toBeVisible();
+
+  for (const zone of ['Europe/Warsaw', 'America/New_York']) {
+    const page = await inZone(zone);
+    await expect(page.locator('.slot-item', { hasText: '10.06.2028' })).toBeVisible();
+    await expect(page.locator('.slot-item', { hasText: '.06.2028 - ' })).toHaveCount(0);
+  }
+});

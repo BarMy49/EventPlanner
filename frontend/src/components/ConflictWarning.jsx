@@ -3,7 +3,7 @@ import { useAnswer } from '../hooks/useAnswer.js';
 import { t } from '../i18n.js';
 import { formatProposalDateRange } from '../utils/calendar.js';
 
-// Shows who is busy between two ISO times. The times are null while the form is incomplete.
+// Shows who is busy between two times or plain dates. They are null while the form is incomplete.
 export default function ConflictWarning({ api, participantIds, startTime, endTime, busy }) {
   const question = participantIds.length > 0 && startTime && endTime
     ? { participant_user_ids: participantIds.map(Number), start_time: startTime, end_time: endTime }

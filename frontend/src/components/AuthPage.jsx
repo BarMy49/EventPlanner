@@ -5,14 +5,17 @@ import ThemeToggle from './ThemeToggle.jsx';
 import { t } from '../i18n.js';
 
 export default function AuthPage({ message, invite, theme, onToggleTheme, language, onChangeLanguage, onSubmit }) {
-  const [mode, setMode] = useState(invite ? 'register' : 'login');
+  // The API creates an account only for someone with an invite.
+  const canSignUp = Boolean(invite) && !invite.error;
+  const [chosenMode, setMode] = useState('register');
+  const mode = canSignUp ? chosenMode : 'login';
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showHelp, setShowHelp] = useState(false);
 
   function submit(event) {
     event.preventDefault();
-    onSubmit({ mode, username, password });
+    onSubmit({ mode, username, password, inviteCode: invite?.code });
   }
 
   return <main className="auth-page">
@@ -33,7 +36,9 @@ export default function AuthPage({ message, invite, theme, onToggleTheme, langua
         <input placeholder={t('auth.password')} type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} maxLength={128} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required />
         <button>{mode === 'login' ? t('auth.logIn') : t('auth.signUp')}</button>
       </form>
-      <button type="button" className="link" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? t('auth.switchToSignUp') : t('auth.switchToLogIn')}</button>
+      {canSignUp
+        ? <button type="button" className="link" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? t('auth.switchToSignUp') : t('auth.switchToLogIn')}</button>
+        : <p>{t('auth.signUpNeedsInvite')}</p>}
       {mode === 'login' && <button type="button" className="link" onClick={() => setShowHelp(!showHelp)} aria-expanded={showHelp}>{t('auth.forgotPassword')}</button>}
       {mode === 'login' && showHelp && <p>{t('auth.forgotPasswordHelp')}</p>}
       {message && <p className="error">{message}</p>}

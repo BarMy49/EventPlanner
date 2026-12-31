@@ -50,6 +50,7 @@
     "signUp": "Create account",
     "switchToSignUp": "No account yet? Sign up",
     "switchToLogIn": "Have an account? Log in",
+    "signUpNeedsInvite": "No account yet? Ask for an invite link to a group.",
     "inviteText": "Create an account or log in to join.",
     "forgotPassword": "Forgot your password?",
     "forgotPasswordHelp": "Ask an administrator for a link to set a new password. The link works once, for 24 hours.",

@@ -32,7 +32,7 @@ describe('event form', () => {
 
   it('accepts a whole day that is today, but not when voting on it ended at its start', () => {
     const today = { ...form, isAllDay: true, dates: [row(10)] };
-    expect(buildProposalPayload(today).dates).toEqual([{ start_time: at(10), end_time: at(11) }]);
+    expect(buildProposalPayload(today).dates).toEqual([{ start_time: '2026-05-10', end_time: '2026-05-11' }]);
     expect(() => buildProposalPayload({ ...today, createdAt: at(9) })).toThrow('byłoby już zakończone');
   });
 
@@ -40,7 +40,7 @@ describe('event form', () => {
     const saved = dateRowFrom({ start_time: at(30, 18), end_time: at(31, 1) }, false);
     expect(saved).toEqual({ start: '2026-05-30', end: '2026-05-31', startTime: '18:00', endTime: '01:00' });
     expect(dateRowAWeekLater(saved)).toEqual({ ...saved, start: '2026-06-06', end: '2026-06-07' });
-    expect(dateRowFrom({ start_time: at(12), end_time: at(13) }, true)).toMatchObject({ start: '2026-05-12', end: '2026-05-12' });
+    expect(dateRowFrom({ start_time: '2026-05-12', end_time: '2026-05-13' }, true)).toMatchObject({ start: '2026-05-12', end: '2026-05-12' });
     expect(newDateRow()).toMatchObject({ start: '2026-05-10', end: '2026-05-10' });
     expect(toDateTimeInputValue(at(9, 7, 5))).toBe('2026-05-09T07:05');
   });

@@ -3,14 +3,14 @@ import { CalendarSearch } from 'lucide-react';
 import { useAnswer } from '../hooks/useAnswer.js';
 import { dateFormatter, t } from '../i18n.js';
 import { DATE_LIMITS, browserTimeZone } from '../utils/busy.js';
-import { addMonths, displayEndDate, formatTime, isSameDay, toDateInputValue } from '../utils/calendar.js';
+import { addMonths, displayEndDate, formatTime, isSameDay, parseTime, toDateInputValue } from '../utils/calendar.js';
 
 const DAY_FORMATTER = dateFormatter({ weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 // Keeps these inputs out of the event form around them, so that Enter does not add the event.
 const OUTSIDE_FORM = { form: '' };
 
 function describeSuggestion({ start_time, end_time, free_until }) {
-  const start = new Date(start_time);
+  const start = parseTime(start_time);
   if (free_until) return `${DAY_FORMATTER.format(start)}, ${formatTime(start)} - ${formatTime(new Date(end_time))}`;
   const lastDay = displayEndDate(end_time);
   return isSameDay(start, lastDay) ? DAY_FORMATTER.format(start) : `${DAY_FORMATTER.format(start)} - ${DAY_FORMATTER.format(lastDay)}`;

@@ -15,7 +15,7 @@ describe('busy dates', () => {
       start_time, end_time, is_all_day, repeat, repeat_until, user_id: 7, time_zone: expect.any(String),
     });
 
-    const trip = { is_all_day: true, start_time: at(2026, 5, 10), end_time: at(2026, 5, 13), repeat: null, repeat_until: null };
+    const trip = { is_all_day: true, start_time: '2026-06-10', end_time: '2026-06-13', repeat: null, repeat_until: null };
     expect(busyDatesFromSlot(trip)).toMatchObject({ start: '2026-06-10', end: '2026-06-12', repeat: '' });
     expect(buildBusyPayload(busyDatesFromSlot(trip))).toEqual({ start_time: trip.start_time, end_time: trip.end_time, is_all_day: true });
   });
@@ -39,9 +39,9 @@ describe('busy dates', () => {
       evening,
       { username: 'anna', is_all_day: false, start_time: at(2026, 5, 9, 22), end_time: at(2026, 5, 10, 6) },
       { username: 'anna', is_all_day: false, start_time: at(2026, 5, 10, 22), end_time: at(2026, 5, 11, 6) },
-      { username: 'bob', is_all_day: true, start_time: at(2026, 5, 9), end_time: at(2026, 5, 11) },
+      { username: 'bob', is_all_day: true, start_time: '2026-06-09', end_time: '2026-06-11' },
       { username: 'carl', is_all_day: false, start_time: at(2026, 5, 9, 12), end_time: at(2026, 5, 11, 12) },
-      { username: 'dora', is_all_day: true, start_time: at(2026, 5, 11), end_time: at(2026, 5, 12) },
+      { username: 'dora', is_all_day: true, start_time: '2026-06-11', end_time: '2026-06-12' },
     ];
     expect(getBusyPeople(slots, new Date(2026, 5, 10))).toEqual([
       { username: 'anna', hours: '0-6, 17-19:30, 22-24' },
