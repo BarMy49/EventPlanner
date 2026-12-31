@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 import { request } from './api.js';
 
 export function isPushSupported() {
@@ -35,7 +36,7 @@ export async function resumePush(token) {
 
 export async function turnOnPush(token) {
   if (await Notification.requestPermission() !== 'granted') {
-    throw new Error('Przeglądarka blokuje powiadomienia. Zezwól na nie w ustawieniach tej strony.');
+    throw new Error(t('notifications.blocked'));
   }
   await navigator.serviceWorker.register('/sw.js');
   const registration = await navigator.serviceWorker.ready;
@@ -44,7 +45,7 @@ export async function turnOnPush(token) {
   await (await registration.pushManager.getSubscription())?.unsubscribe();
   const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(publicKey) })
     // Some browsers, such as Brave, block the service that delivers notifications.
-    .catch(() => { throw new Error('Ta przeglądarka nie pozwoliła włączyć powiadomień. Sprawdź jej ustawienia albo użyj innej.'); });
+    .catch(() => { throw new Error(t('notifications.refused')); });
   await send(token, subscription);
 }
 

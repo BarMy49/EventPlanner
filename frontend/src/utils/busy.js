@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 import {
   DAY_NAME_FORMATTER, addDays, buildDateRange, displayEndDate, formatDate, formatTime, fromDateInputValue, getSlotsBetween,
   startOfDay, toDateInputValue,
@@ -6,12 +7,7 @@ import {
 // The dates the API accepts. The limits catch typos in the year.
 export const DATE_LIMITS = { min: '2000-01-01', max: '2099-12-31' };
 
-export const REPEAT_LABELS = {
-  weekdays: 'W dni robocze',
-  weekly: 'Co tydzień',
-  biweekly: 'Co 2 tygodnie',
-  monthly: 'Co miesiąc',
-};
+export const REPEATS = ['weekdays', 'weekly', 'biweekly', 'monthly'];
 
 export function browserTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -41,7 +37,7 @@ export function buildBusyPayload(dates, userId) {
   const payload = { ...buildDateRange(dates), is_all_day: dates.isAllDay };
   if (dates.repeat) {
     if (dates.repeatUntil && dates.repeatUntil < dates.start) {
-      throw new Error('Powtarzanie nie może skończyć się przed pierwszym terminem.');
+      throw new Error(t('repeat.endsTooEarly'));
     }
     payload.repeat = dates.repeat;
     payload.repeat_until = dates.repeatUntil || null;
@@ -53,9 +49,9 @@ export function buildBusyPayload(dates, userId) {
 
 export function describeRepeat(slot) {
   if (!slot.repeat) return '';
-  const day = ['weekly', 'biweekly'].includes(slot.repeat) ? ` (${DAY_NAME_FORMATTER.format(new Date(slot.start_time))})` : '';
-  const until = slot.repeat_until ? `, do ${formatDate(fromDateInputValue(slot.repeat_until))}` : '';
-  return `Powtarza się ${REPEAT_LABELS[slot.repeat].toLowerCase()}${day}${until}`;
+  const repeat = t(`repeat.describe.${slot.repeat}`, { day: DAY_NAME_FORMATTER.format(new Date(slot.start_time)) });
+  if (!slot.repeat_until) return repeat;
+  return t('repeat.describe.until', { repeat, date: formatDate(fromDateInputValue(slot.repeat_until)) });
 }
 
 // Short, because it has to fit in a calendar day: 8 or 17:30.

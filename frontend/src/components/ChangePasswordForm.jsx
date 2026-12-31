@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Save, X } from 'lucide-react';
-import NewPasswordFields, { PASSWORDS_DIFFER } from './NewPasswordFields.jsx';
+import NewPasswordFields from './NewPasswordFields.jsx';
+import { t } from '../i18n.js';
 
 export default function ChangePasswordForm({ username, onChangePassword, onClose }) {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -13,7 +14,7 @@ export default function ChangePasswordForm({ username, onChangePassword, onClose
     event.preventDefault();
     setError('');
     if (password !== repeated) {
-      setError(PASSWORDS_DIFFER);
+      setError(t('passwords.differ'));
       return;
     }
     try {
@@ -26,8 +27,8 @@ export default function ChangePasswordForm({ username, onChangePassword, onClose
 
   if (done) {
     return <div className="user-edit" role="status">
-      <p>Hasło zostało zmienione. Inne urządzenia zostały wylogowane.</p>
-      <div className="user-actions"><button type="button" className="secondary" onClick={onClose}><X size={16}/> Zamknij</button></div>
+      <p>{t('passwords.changed')}</p>
+      <div className="user-actions"><button type="button" className="secondary" onClick={onClose}><X size={16}/> {t('common.close')}</button></div>
     </div>;
   }
 
@@ -35,14 +36,14 @@ export default function ChangePasswordForm({ username, onChangePassword, onClose
     {/* Tells password managers which account this is. */}
     <input type="text" value={username} autoComplete="username" readOnly hidden />
     <label>
-      Obecne hasło
+      {t('passwords.current')}
       <input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} maxLength={128} autoComplete="current-password" required />
     </label>
     <NewPasswordFields password={password} repeated={repeated} onPasswordChange={setPassword} onRepeatedChange={setRepeated} />
     {error && <p className="error" role="alert">{error}</p>}
     <div className="user-actions">
-      <button type="button" className="secondary" onClick={onClose}><X size={16}/> Anuluj</button>
-      <button><Save size={16}/> Zapisz hasło</button>
+      <button type="button" className="secondary" onClick={onClose}><X size={16}/> {t('common.cancel')}</button>
+      <button><Save size={16}/> {t('passwords.save')}</button>
     </div>
   </form>;
 }

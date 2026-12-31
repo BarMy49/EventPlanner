@@ -1,10 +1,10 @@
-export const DAYS = ['Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Nd'];
-export const SHORT_DAYS = ['P', 'W', 'Ś', 'C', 'P', 'S', 'N'];
-export const DATE_FORMATTER = new Intl.DateTimeFormat('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' });
-export const DAY_NAME_FORMATTER = new Intl.DateTimeFormat('pl-PL', { weekday: 'long' });
-export const MONTH_FORMATTER = new Intl.DateTimeFormat('pl-PL', { month: 'long', year: 'numeric' });
-export const MONTH_NAME_FORMATTER = new Intl.DateTimeFormat('pl-PL', { month: 'long' });
-export const YEAR_FORMATTER = new Intl.DateTimeFormat('pl-PL', { year: 'numeric' });
+import { dateFormatter, t } from '../i18n.js';
+
+export const DATE_FORMATTER = dateFormatter({ day: '2-digit', month: '2-digit', year: 'numeric' });
+export const DAY_NAME_FORMATTER = dateFormatter({ weekday: 'long' });
+export const MONTH_FORMATTER = dateFormatter({ month: 'long', year: 'numeric' });
+export const MONTH_NAME_FORMATTER = dateFormatter({ month: 'long' });
+export const YEAR_FORMATTER = dateFormatter({ year: 'numeric' });
 
 function pad(n) {
   return String(n).padStart(2, '0');
@@ -96,9 +96,9 @@ export function proposalCalendarStatus(proposal) {
 }
 
 export function proposalStatusLabel(proposal) {
-  if (proposal.outcome === 'created') return 'Utworzone';
-  if (proposal.outcome === 'cancelled') return 'Odwołane';
-  return 'Głosowanie';
+  if (proposal.outcome === 'created') return t('events.status.created');
+  if (proposal.outcome === 'cancelled') return t('events.status.cancelled');
+  return t('events.status.voting');
 }
 
 // Each result is an event with one of its dates: every proposed one while people vote, then the chosen one.
@@ -188,46 +188,27 @@ export function buildDateRange({ start, end, isAllDay, startTime, endTime }) {
     endDate.setHours(...endTime.split(':').map(Number));
   }
   if (!(endDate > startDate)) {
-    throw new Error('Koniec musi być późniejszy niż początek.');
+    throw new Error(t('events.errors.endBeforeStart'));
   }
   return { start_time: startDate.toISOString(), end_time: endDate.toISOString() };
 }
 
 export function formatProposalParticipants(proposal) {
   if (!proposal.participants?.length) {
-    return 'Brak uczestników';
+    return t('events.noParticipants');
   }
 
   return proposal.participants.map((participant) => participant.username).join(', ');
 }
-
-export function voteLabel(vote) {
-  if (vote === 'yes') return 'za';
-  if (vote === 'no') return 'przeciw';
-  return '';
-}
-
 
 export function formatProposalDateRange(proposal) {
   const startDate = new Date(proposal.start_time);
   const endDate = new Date(proposal.end_time);
 
   if (proposal.is_all_day === false) {
-    const formatDateTime = (d) => {
-      const datePart = DATE_FORMATTER.format(d);
-      const timePart = d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-      return datePart + ', ' + timePart; 
-    };
-    // need to format manually in JS, so we'll just write pure JS code
-    const datePart1 = DATE_FORMATTER.format(startDate);
-    const timePart1 = startDate.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-    const datePart2 = DATE_FORMATTER.format(endDate);
-    const timePart2 = endDate.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-    
-    if (isSameDay(startDate, endDate)) {
-      return datePart1 + ', ' + timePart1 + ' - ' + timePart2;
-    }
-    return datePart1 + ', ' + timePart1 + ' - ' + datePart2 + ', ' + timePart2;
+    const start = `${formatDate(startDate)}, ${formatTime(startDate)}`;
+    const end = isSameDay(startDate, endDate) ? formatTime(endDate) : `${formatDate(endDate)}, ${formatTime(endDate)}`;
+    return `${start} - ${end}`;
   }
   
   return formatSlotDateRange(proposal);

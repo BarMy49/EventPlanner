@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { CalendarCheck, CalendarX, Pencil, Trash2 } from 'lucide-react';
 import ProposalDate from './ProposalDate.jsx';
 import ProposalForm from './ProposalForm.jsx';
+import { t } from '../i18n.js';
 import { formatProposalDateRange, formatProposalParticipants, proposalStatusLabel } from '../utils/calendar.js';
-import { formatDateCount, formatDateTime, formatNames } from '../utils/proposals.js';
+import { formatDateTime, formatNames } from '../utils/proposals.js';
 
 // `opened` is set when the person comes here from a notification.
 export default function ProposalItem({ proposal, opened, currentUser, api, save, setMessage, ...formProps }) {
@@ -44,12 +45,12 @@ export default function ProposalItem({ proposal, opened, currentUser, api, save,
     <div className="proposal-head">
       <div>
         <b>{proposal.title}</b>
-        <span>{hasSeveralDates && !proposal.chosen_date_id ? formatDateCount(dates.length) : formatProposalDateRange(proposal)}</span>
-        <small>Autor: {proposal.creator_username}</small>
-        <small>Uczestnicy: {formatProposalParticipants(proposal)}</small>
-        {isOpen && <small>Głosowanie trwa do {formatDateTime(proposal.voting_ends_at)}</small>}
+        <span>{hasSeveralDates && !proposal.chosen_date_id ? t('events.dateCount', { count: dates.length }) : formatProposalDateRange(proposal)}</span>
+        <small>{t('events.author', { name: proposal.creator_username })}</small>
+        <small>{t('events.participantList', { names: formatProposalParticipants(proposal) })}</small>
+        {isOpen && <small>{t('events.votingUntil', { date: formatDateTime(proposal.voting_ends_at) })}</small>}
         {isOpen && proposal.pending_voters.length > 0 && (
-          <small className="pending-voters">Jeszcze bez głosu: {formatNames(proposal.pending_voters)}</small>
+          <small className="pending-voters">{t('events.notVotedYet', { names: formatNames(proposal.pending_voters) })}</small>
         )}
       </div>
       <span className={`status-pill ${proposal.outcome || proposal.status}`}>
@@ -58,7 +59,7 @@ export default function ProposalItem({ proposal, opened, currentUser, api, save,
     </div>
 
     {canVote && hasSeveralDates && proposal.pending_voters.some((voter) => voter.id === currentUser.id) && (
-      <p className="proposal-vote-note">Zagłosuj na każdy termin.</p>
+      <p className="proposal-vote-note">{t('events.voteOnEveryDate')}</p>
     )}
     <div className="proposal-dates">
       {dates.map((date) => (
@@ -77,9 +78,9 @@ export default function ProposalItem({ proposal, opened, currentUser, api, save,
       <div className="proposal-actions">
         {proposal.can_close && hasSeveralDates && (
           <label className="date-to-create">
-            Termin do utworzenia
+            {t('events.dateToCreate')}
             <select value={dateToCreate} onChange={(e) => setDateToCreate(e.target.value)}>
-              <option value="">Z najlepszym wynikiem głosowania</option>
+              <option value="">{t('events.bestDate')}</option>
               {dates.map((date) => (
                 <option value={date.id} key={date.id}>{formatProposalDateRange({ ...date, is_all_day: proposal.is_all_day })}</option>
               ))}
@@ -88,18 +89,18 @@ export default function ProposalItem({ proposal, opened, currentUser, api, save,
         )}
         {proposal.can_close && (
           <>
-            <button type="button" onClick={() => end('created')} title="Zakończ głosowanie i utwórz wydarzenie">
-              <CalendarCheck size={16}/> Utwórz
+            <button type="button" onClick={() => end('created')} title={t('events.createHelp')}>
+              <CalendarCheck size={16}/> {t('events.create')}
             </button>
-            <button type="button" className="secondary" onClick={() => end('cancelled')} title="Zakończ głosowanie i odwołaj wydarzenie">
-              <CalendarX size={16}/> Odwołaj
+            <button type="button" className="secondary" onClick={() => end('cancelled')} title={t('events.cancelHelp')}>
+              <CalendarX size={16}/> {t('events.cancel')}
             </button>
-            <button type="button" className="secondary action-icon" onClick={startEditing} title="Edytuj wydarzenie" aria-label="Edytuj wydarzenie">
+            <button type="button" className="secondary action-icon" onClick={startEditing} title={t('events.edit')} aria-label={t('events.edit')}>
               <Pencil size={16}/>
             </button>
           </>
         )}
-        <button type="button" className="icon action-icon" onClick={remove} title="Usuń wydarzenie" aria-label="Usuń wydarzenie">
+        <button type="button" className="icon action-icon" onClick={remove} title={t('events.delete')} aria-label={t('events.delete')}>
           <Trash2 size={16}/>
         </button>
       </div>

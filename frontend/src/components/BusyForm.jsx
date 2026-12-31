@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import BusyDateFields from './BusyDateFields.jsx';
 import UserSelect from './UserSelect.jsx';
+import { t } from '../i18n.js';
 import { buildBusyPayload, newBusyDates } from '../utils/busy.js';
 
 export default function BusyForm({ users, currentUser, api, save }) {
@@ -16,7 +17,7 @@ export default function BusyForm({ users, currentUser, api, save }) {
     e.preventDefault();
     save(() => {
       if (isAdmin && !selectedUserId) {
-        throw new Error('Wybierz użytkownika dla nowego terminu.');
+        throw new Error(t('busy.chooseUserForNew'));
       }
       return api('/busy', { method: 'POST', json: buildBusyPayload(dates, isAdmin ? selectedUserId : null) });
     });
@@ -25,6 +26,6 @@ export default function BusyForm({ users, currentUser, api, save }) {
   return <form onSubmit={addBusy} className="slot-form">
     {isAdmin && <UserSelect users={users} value={selectedUserId} onChange={setPickedUserId} />}
     <BusyDateFields dates={dates} onChange={setDates} />
-    <button><Plus size={18}/> Dodaj</button>
+    <button><Plus size={18}/> {t('common.add')}</button>
   </form>;
 }

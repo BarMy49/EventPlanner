@@ -4,7 +4,8 @@ from itertools import islice
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Depends, HTTPException, Query, status
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Query, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
@@ -14,6 +15,8 @@ from .schemas import (
     UserAdminUpdate,
     Token,
     UserOut,
+    CurrentUserOut,
+    LanguageChoice,
     BusySlotCreate,
     BusySlotUpdate,
     BusySlotOut,
@@ -47,12 +50,15 @@ from .helpers import (
     set_proposal_dates, voting_has_ended,
 )
 from . import notifications, push
+from .i18n import LanguageMiddleware, t, user_language
+from .validation import answer_validation_error
 from .background import BackgroundJob, close_ended_votes
 from .calendar_sync import (
     calendar_lock,
     mark_entries_outdated,
     remove_proposal_events,
     rewrite_outdated_entries,
+    sync_calendar,
     sync_proposal,
     user_calendar,
 )
@@ -76,6 +82,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(LanguageMiddleware)
+app.add_exception_handler(RequestValidationError, answer_validation_error)
 app.include_router(password_router)
 app.include_router(group_router)
 app.include_router(notifications.router)
@@ -129,19 +137,39 @@ def register(data: UserCreate):
 def login(form: OAuth2PasswordRequestForm = Depends()):
     user = find_user_by_username(form.username)
     if not user or not verify_password(form.password, user["password_hash"]):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bad username or password")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=t("errors.wrong_login"))
     return Token(access_token=create_access_token(user))
 
 
-@app.get("/users/me", response_model=UserOut)
+def current_user_public(user: dict) -> CurrentUserOut:
+    return CurrentUserOut(**user_public(user).model_dump(), language=user.get("language"))
+
+
+@app.get("/users/me", response_model=CurrentUserOut)
 def me(user: dict = Depends(get_current_user)):
-    return user_public(user)
+    return current_user_public(user)
+
+
+@app.put("/users/me/language", response_model=CurrentUserOut)
+def choose_language(
+    data: LanguageChoice, background_tasks: BackgroundTasks, current_user: dict = Depends(get_current_user),
+):
+    """
+    Zapisuje język, w którym ta osoba dostaje powiadomienia i w którym aplikacja otwiera się na jej nowych urządzeniach.
+    Wpisy w jej Kalendarzu Google zmieniają język już po odpowiedzi, bo to może potrwać.
+    """
+    with transaction() as store:
+        user = find_user_by_id(store, current_user["id"])
+        user["language"] = data.language
+    if user_language(user) != user_language(current_user):
+        background_tasks.add_task(sync_calendar, google_calendar, user["id"])
+    return current_user_public(user)
 
 
 def calendar_error_as_http(exc: Exception) -> HTTPException:
     if isinstance(exc, CalendarConfigurationError):
-        return HTTPException(status_code=503, detail=str(exc))
-    return HTTPException(status_code=502, detail=str(exc))
+        return HTTPException(status_code=503, detail=t(str(exc)))
+    return HTTPException(status_code=502, detail=t(str(exc)))
 
 
 def calendar_callback_redirect(result: str) -> RedirectResponse:
@@ -225,7 +253,7 @@ def sync_google_calendar(current_user: dict = Depends(get_current_user)):
 
     with user_calendar(current_user["id"]) as (user, store):
         if not user.get("google_calendar", {}).get("refresh_token"):
-            raise HTTPException(status_code=409, detail="Google Calendar is not connected")
+            raise HTTPException(status_code=409, detail=t("google_calendar.not_connected"))
         google_calendar.sync_user(user, store["proposals"], {u["id"]: u for u in store["users"]})
     return google_calendar.status(user)
 
@@ -259,7 +287,7 @@ def create_user_by_admin(data: UserAdminCreate, current_user: dict = Depends(get
     require_admin(current_user)
     username = data.username.strip()
     if not username:
-        raise HTTPException(status_code=400, detail="Username is required")
+        raise HTTPException(status_code=400, detail=t("errors.username_required"))
 
     password_hash = hash_password(data.password)
     with transaction() as store:
@@ -291,9 +319,9 @@ def update_user_by_admin(
         if data.username is not None:
             username = data.username.strip()
             if not username:
-                raise HTTPException(status_code=400, detail="Username is required")
+                raise HTTPException(status_code=400, detail=t("errors.username_required"))
             if user_id == current_user["id"] and username != user["username"]:
-                raise HTTPException(status_code=400, detail="Cannot rename your own account while logged in")
+                raise HTTPException(status_code=400, detail=t("errors.own_name"))
             ensure_unique_username(store, username, except_user_id=user_id)
             if username != user["username"]:
                 mark_entries_outdated(store)
@@ -304,9 +332,9 @@ def update_user_by_admin(
 
         if data.is_admin is not None:
             if user_id == current_user["id"] and not data.is_admin:
-                raise HTTPException(status_code=400, detail="Cannot remove admin role from your own account")
+                raise HTTPException(status_code=400, detail=t("errors.own_admin_role"))
             if user.get("is_admin") and not data.is_admin and admin_count(store) <= 1:
-                raise HTTPException(status_code=400, detail="Cannot remove the last admin")
+                raise HTTPException(status_code=400, detail=t("errors.last_admin_role"))
             user["is_admin"] = data.is_admin
 
     return user_public(user)
@@ -316,14 +344,14 @@ def update_user_by_admin(
 def delete_user_by_admin(user_id: int, current_user: dict = Depends(get_current_user)):
     require_admin(current_user)
     if user_id == current_user["id"]:
-        raise HTTPException(status_code=400, detail="Cannot delete your own account")
+        raise HTTPException(status_code=400, detail=t("errors.own_account"))
 
     # The lock makes a sync of this user finish first, so that its events are removed below.
     with calendar_lock(user_id):
         with transaction() as store:
             user = find_user_by_id(store, user_id)
             if user.get("is_admin") and admin_count(store) <= 1:
-                raise HTTPException(status_code=400, detail="Cannot delete the last admin")
+                raise HTTPException(status_code=400, detail=t("errors.last_admin"))
             proposals_before = store["proposals"]
 
             store["users"] = [item for item in store["users"] if item["id"] != user_id]
@@ -384,9 +412,9 @@ def update_busy(slot_id: int, data: BusySlotUpdate, current_user: dict = Depends
     with transaction() as store:
         slot = next((s for s in store["busy_slots"] if s["id"] == slot_id), None)
         if not slot:
-            raise HTTPException(status_code=404, detail="Slot not found")
+            raise HTTPException(status_code=404, detail=t("errors.slot_not_found"))
         if slot["user_id"] != current_user["id"] and not is_admin(current_user):
-            raise HTTPException(status_code=403, detail="Only admins can manage other users' busy slots")
+            raise HTTPException(status_code=403, detail=t("errors.slot_of_someone_else"))
 
         slot["user_id"] = resolve_target_user_id(data.user_id, current_user, store, slot["user_id"])
         slot.update(fields)
@@ -400,9 +428,9 @@ def delete_busy(slot_id: int, current_user: dict = Depends(get_current_user)):
     with transaction() as store:
         slot = next((s for s in store["busy_slots"] if s["id"] == slot_id), None)
         if not slot:
-            raise HTTPException(status_code=404, detail="Slot not found")
+            raise HTTPException(status_code=404, detail=t("errors.slot_not_found"))
         if slot["user_id"] != current_user["id"] and not is_admin(current_user):
-            raise HTTPException(status_code=403, detail="Only admins can manage other users' busy slots")
+            raise HTTPException(status_code=403, detail=t("errors.slot_of_someone_else"))
 
         store["busy_slots"] = [s for s in store["busy_slots"] if s["id"] != slot_id]
     return {"deleted": True}
@@ -415,7 +443,7 @@ def list_busy_occurrences(start: PlannerDateTime, end: PlannerDateTime, current_
     zawsze z tym samym id.
     """
     if end - start > timedelta(days=MAX_PERIOD_DAYS):
-        raise HTTPException(status_code=400, detail=f"The period can have at most {MAX_PERIOD_DAYS} days")
+        raise HTTPException(status_code=400, detail=t("errors.period_too_long", days=MAX_PERIOD_DAYS))
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
     visible_ids = visible_user_ids(store, current_user)
@@ -433,7 +461,7 @@ def list_conflicts(data: ConflictQuery, current_user: dict = Depends(get_current
     Sprawdza, kto z uczestników i autor wydarzenia jest zajęty w podanym terminie.
     """
     if data.end_time <= data.start_time:
-        raise HTTPException(status_code=400, detail="end_time must be after start_time")
+        raise HTTPException(status_code=400, detail=t("errors.end_before_start"))
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
     user_ids = [current_user["id"], *resolve_participant_user_ids(store, data.participant_user_ids, current_user)]
@@ -456,9 +484,9 @@ def suggest_dates(data: SuggestionQuery, current_user: dict = Depends(get_curren
     Podaje terminy, w których wszyscy uczestnicy i autor wydarzenia są wolni.
     """
     if data.last_day < data.first_day:
-        raise HTTPException(status_code=400, detail="last_day must not be before first_day")
+        raise HTTPException(status_code=400, detail=t("errors.last_day_before_first"))
     if (data.last_day - data.first_day).days >= MAX_PERIOD_DAYS:
-        raise HTTPException(status_code=400, detail=f"The period can have at most {MAX_PERIOD_DAYS} days")
+        raise HTTPException(status_code=400, detail=t("errors.period_too_long", days=MAX_PERIOD_DAYS))
     store = load_data()
     user_ids = [current_user["id"], *resolve_participant_user_ids(store, data.participant_user_ids, current_user)]
     zone = ZoneInfo(data.time_zone or event_time_zone())
@@ -489,9 +517,9 @@ def apply_proposal_input(store: dict, proposal: dict, data: ProposalInput) -> li
     """Sets everything that the form of an event covers, except its participants. Returns the removed dates."""
     title = data.title.strip()
     if not title:
-        raise HTTPException(status_code=400, detail="Event title is required")
+        raise HTTPException(status_code=400, detail=t("errors.title_required"))
     if any(date.end_time <= date.start_time for date in data.dates):
-        raise HTTPException(status_code=400, detail="end_time must be after start_time")
+        raise HTTPException(status_code=400, detail=t("errors.end_before_start"))
 
     proposal["title"] = title
     proposal["is_all_day"] = data.is_all_day
@@ -535,7 +563,7 @@ def update_proposal(proposal_id: int, data: ProposalInput, current_user: dict = 
         proposal = find_proposal(store, proposal_id)
         require_proposal_manager(proposal, current_user)
         if proposal["status"] == "closed":
-            raise HTTPException(status_code=409, detail="Closed event proposals cannot be edited")
+            raise HTTPException(status_code=409, detail=t("errors.edit_closed_event"))
         before = deepcopy(proposal)
         date_ids_before = {date["id"] for date in before["dates"]}
 
@@ -576,16 +604,16 @@ def vote_proposal(
         proposal = find_proposal(store, proposal_id)
 
         if proposal.get("status") == "closed":
-            raise HTTPException(status_code=400, detail="Closed event proposals do not accept votes")
+            raise HTTPException(status_code=400, detail=t("errors.voting_closed"))
         if proposal["creator_user_id"] == current_user["id"]:
-            raise HTTPException(status_code=403, detail="Event creators cannot vote on their own proposals")
+            raise HTTPException(status_code=403, detail=t("errors.vote_on_own_event"))
         if current_user["id"] not in proposal.get("participant_user_ids", []):
-            raise HTTPException(status_code=403, detail="Only event participants can vote")
+            raise HTTPException(status_code=403, detail=t("errors.vote_only_participants"))
         if voting_has_ended(proposal):
-            raise HTTPException(status_code=400, detail="The voting deadline has passed")
+            raise HTTPException(status_code=400, detail=t("errors.voting_deadline_passed"))
 
         if data.date_id is None and len(proposal["dates"]) > 1:
-            raise HTTPException(status_code=400, detail="Choose the date to vote on")
+            raise HTTPException(status_code=400, detail=t("errors.vote_date_required"))
         date_id = proposal["dates"][0]["id"] if data.date_id is None else data.date_id
         require_proposal_date(proposal, date_id)
 
@@ -633,7 +661,7 @@ def close_proposal(
             chosen = chosen_date(proposal)
             other_date = date_id is not None and chosen and chosen["id"] != date_id
             if other_date or (outcome and proposal_outcome(proposal) != outcome):
-                raise HTTPException(status_code=409, detail="Event proposal has already ended differently")
+                raise HTTPException(status_code=409, detail=t("errors.event_ended_differently"))
     if was_open:
         sync_proposal(google_calendar, proposal_id)
 

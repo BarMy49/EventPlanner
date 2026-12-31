@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from .calendar_entry import entry_description, entry_title
 from .config import GoogleCalendarConfig, google_calendar_config
 from .helpers import chosen_date
+from .i18n import t, user_language
 from .store import parse_time
 
 
@@ -18,11 +19,11 @@ OAUTH_STATE_TTL_SECONDS = 10 * 60
 
 
 class CalendarConfigurationError(RuntimeError):
-    pass
+    """The message is a key for t(), because it can be saved and shown later in another language."""
 
 
 class CalendarIntegrationError(RuntimeError):
-    pass
+    """The message is a key for t(), because it can be saved and shown later in another language."""
 
 
 def now_iso() -> str:
@@ -42,7 +43,7 @@ class GoogleCalendarService:
         except ValueError as exc:
             raise CalendarConfigurationError(str(exc)) from exc
         if not config:
-            raise CalendarConfigurationError("Google Calendar integration is not configured")
+            raise CalendarConfigurationError("google_calendar.not_configured")
         return config
 
     def create_oauth_state(self) -> dict[str, str]:
@@ -62,7 +63,7 @@ class GoogleCalendarService:
         try:
             from google_auth_oauthlib.flow import Flow
         except ImportError as exc:
-            raise CalendarConfigurationError("Google Calendar dependencies are not installed") from exc
+            raise CalendarConfigurationError("google_calendar.missing_packages") from exc
 
         flow = Flow.from_client_config(
             {
@@ -89,7 +90,7 @@ class GoogleCalendarService:
         try:
             from google_auth_oauthlib.flow import Flow
         except ImportError as exc:
-            raise CalendarConfigurationError("Google Calendar dependencies are not installed") from exc
+            raise CalendarConfigurationError("google_calendar.missing_packages") from exc
 
         flow = Flow.from_client_config(
             {
@@ -106,26 +107,26 @@ class GoogleCalendarService:
         try:
             flow.fetch_token(code=code)
         except Exception as exc:
-            raise CalendarIntegrationError("Google Calendar authorization could not be completed") from exc
+            raise CalendarIntegrationError("google_calendar.authorization_failed") from exc
         refresh_token = flow.credentials.refresh_token
         if not refresh_token:
-            raise CalendarIntegrationError("Google did not return an offline access token")
+            raise CalendarIntegrationError("google_calendar.no_offline_token")
         return refresh_token
 
     def encrypt_refresh_token(self, refresh_token: str) -> str:
         try:
             return Fernet(self.config().token_encryption_key.encode("utf-8")).encrypt(refresh_token.encode("utf-8")).decode("utf-8")
         except (ValueError, TypeError) as exc:
-            raise CalendarConfigurationError("GOOGLE_TOKEN_ENCRYPTION_KEY is not a valid Fernet key") from exc
+            raise CalendarConfigurationError("google_calendar.invalid_encryption_key") from exc
 
     def _decrypt_refresh_token(self, user: dict) -> str:
         encrypted_token = user.get("google_calendar", {}).get("refresh_token")
         if not encrypted_token:
-            raise CalendarIntegrationError("Google Calendar is not connected")
+            raise CalendarIntegrationError("google_calendar.not_connected")
         try:
             return Fernet(self.config().token_encryption_key.encode("utf-8")).decrypt(encrypted_token.encode("utf-8")).decode("utf-8")
         except (InvalidToken, ValueError, TypeError) as exc:
-            raise CalendarIntegrationError("Google Calendar authorization needs to be reconnected") from exc
+            raise CalendarIntegrationError("google_calendar.reconnect") from exc
 
     def _calendar_api(self, user: dict):
         config = self.config()
@@ -135,7 +136,7 @@ class GoogleCalendarService:
             from google.oauth2.credentials import Credentials
             from googleapiclient.discovery import build
         except ImportError as exc:
-            raise CalendarConfigurationError("Google Calendar dependencies are not installed") from exc
+            raise CalendarConfigurationError("google_calendar.missing_packages") from exc
 
         credentials = Credentials(
             token=None,
@@ -149,13 +150,13 @@ class GoogleCalendarService:
             credentials.refresh(Request())
             return build("calendar", "v3", credentials=credentials, cache_discovery=False)
         except Exception as exc:
-            raise CalendarIntegrationError("Google Calendar authorization needs to be reconnected") from exc
+            raise CalendarIntegrationError("google_calendar.reconnect") from exc
 
     def _timezone(self) -> ZoneInfo:
         try:
             return ZoneInfo(self.config().event_time_zone)
         except Exception as exc:
-            raise CalendarConfigurationError("EVENT_TIME_ZONE is not a valid IANA time zone") from exc
+            raise CalendarConfigurationError("google_calendar.invalid_time_zone") from exc
 
     def _local_times(self, date: dict) -> tuple[datetime, datetime]:
         timezone_value = self._timezone()
@@ -177,14 +178,17 @@ class GoogleCalendarService:
         _, end = self._local_times(date)
         return end.date() > datetime.now(self._timezone()).date()
 
-    def _event_body(self, proposal: dict, date: dict, state: str, users_by_id: dict[int, dict]) -> dict:
+    def _event_body(
+        self, user: dict, proposal: dict, date: dict, state: str, users_by_id: dict[int, dict],
+    ) -> dict:
         start, end = self._local_times(date)
         is_all_day = proposal.get("is_all_day", True)
+        language = user_language(user)
 
         body = {
-            "summary": entry_title(proposal, state),
+            "summary": entry_title(proposal, state, language),
             "description": entry_description(
-                proposal, date, state, users_by_id, self.config().app_public_url, self._timezone(),
+                proposal, date, state, language, users_by_id, self.config().app_public_url, self._timezone(),
             ),
             "status": "tentative" if state == "pending" else "confirmed",
             "extendedProperties": {
@@ -211,12 +215,12 @@ class GoogleCalendarService:
         except Exception as exc:
             # 404 and 410 mean that the person already deleted the event.
             if getattr(exc, "status_code", None) not in (404, 410):
-                raise CalendarIntegrationError("Google Calendar event could not be removed") from exc
+                raise CalendarIntegrationError("google_calendar.event_not_removed") from exc
 
     def _upsert_event(
-        self, api, link: dict | None, proposal: dict, date: dict, state: str, users_by_id: dict[int, dict],
+        self, api, user: dict, link: dict | None, proposal: dict, date: dict, state: str, users_by_id: dict[int, dict],
     ) -> dict:
-        body = self._event_body(proposal, date, state, users_by_id)
+        body = self._event_body(user, proposal, date, state, users_by_id)
         event_id = link.get("event_id") if link else None
         if event_id:
             try:
@@ -229,11 +233,11 @@ class GoogleCalendarService:
                 return {"event_id": event["id"], "state": state}
             except Exception as exc:
                 if "404" not in str(exc):
-                    raise CalendarIntegrationError("Google Calendar event could not be updated") from exc
+                    raise CalendarIntegrationError("google_calendar.event_not_updated") from exc
         try:
             event = api.events().insert(calendarId="primary", body=body, sendUpdates="none").execute()
         except Exception as exc:
-            raise CalendarIntegrationError("Google Calendar event could not be created") from exc
+            raise CalendarIntegrationError("google_calendar.event_not_created") from exc
         return {"event_id": event["id"], "state": state}
 
     def _calendar_record(self, user: dict) -> dict:
@@ -260,12 +264,12 @@ class GoogleCalendarService:
             elif not self._is_current_or_future(date):
                 links.pop(link_key, None)
             else:
-                links[link_key] = self._upsert_event(api, link, proposal, date, state, users_by_id)
+                links[link_key] = self._upsert_event(api, user, link, proposal, date, state, users_by_id)
 
     def sync_user(self, user: dict, proposals: list[dict], users_by_id: dict[int, dict]) -> None:
         calendar = self._calendar_record(user)
         if not calendar.get("refresh_token"):
-            raise CalendarIntegrationError("Google Calendar is not connected")
+            raise CalendarIntegrationError("google_calendar.not_connected")
 
         try:
             api = self._calendar_api(user)
@@ -340,5 +344,6 @@ class GoogleCalendarService:
             "available": self.is_available(),
             "connected": bool(calendar.get("refresh_token")),
             "last_sync_at": calendar.get("last_sync_at"),
-            "last_error": calendar.get("last_error"),
+            # Older versions saved a finished text instead of a key. It is shown as it is.
+            "last_error": t(calendar["last_error"]) if calendar.get("last_error") else None,
         }

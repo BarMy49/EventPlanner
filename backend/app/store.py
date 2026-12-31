@@ -26,7 +26,7 @@ logger = logging.getLogger("uvicorn.error")
 # has been released.
 #
 # References between people, busy slots and proposals have no foreign key, because old data can
-# point to a deleted user, which the app shows as "unknown". Calendar links outlive their
+# point to a deleted user, which the app shows as an unknown person. Calendar links outlive their
 # proposal on purpose: the next sync uses them to remove the event from Google Calendar.
 MIGRATIONS = [
     [
@@ -160,6 +160,10 @@ MIGRATIONS = [
         )""",
         "CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
     ],
+    [
+        # Empty until the person chooses a language.
+        "ALTER TABLE users ADD COLUMN language TEXT",
+    ],
 ]
 
 COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id", "next_group_id", "next_date_id", "next_notification_id")
@@ -180,7 +184,7 @@ TABLES = {
     "counters": (("name",), ("value",)),
     "users": (("id",), (
         "username", "password_hash", "is_admin", "oauth_state", "oauth_state_expires_at",
-        "env_password_hash", "password_reset_hash", "password_reset_expires_at",
+        "env_password_hash", "password_reset_hash", "password_reset_expires_at", "language",
     )),
     "google_calendars": (("user_id",), CALENDAR_COLUMNS),
     "google_event_links": (("user_id", "date_id"), LINK_COLUMNS),
@@ -200,7 +204,7 @@ TABLES = {
 RECORD_FIELDS = {
     "users": {
         "id", "username", "password_hash", "is_admin", "google_calendar_oauth_state", "google_calendar",
-        "env_password_hash", "password_reset", "notifications", "push_subscriptions",
+        "env_password_hash", "password_reset", "language", "notifications", "push_subscriptions",
     },
     "busy_slots": {"id", *SLOT_COLUMNS},
     "proposals": {"id", *PROPOSAL_COLUMNS, "dates", "participant_user_ids", "votes"},
@@ -301,6 +305,8 @@ def _read(conn: sqlite3.Connection) -> dict[str, Any]:
                 "token_hash": row["password_reset_hash"],
                 "expires_at": row["password_reset_expires_at"],
             }
+        if row["language"]:
+            user["language"] = row["language"]
         users[row["id"]] = user
     for row in conn.execute("SELECT * FROM google_calendars"):
         users[row["user_id"]]["google_calendar"] = {
@@ -379,7 +385,7 @@ def _to_rows(data: dict[str, Any]) -> Rows:
         add("users", (user["id"],), (
             user["username"], user.get("password_hash"), bool(user.get("is_admin")),
             state.get("value"), state.get("expires_at"),
-            user.get("env_password_hash"), reset.get("token_hash"), reset.get("expires_at"),
+            user.get("env_password_hash"), reset.get("token_hash"), reset.get("expires_at"), user.get("language"),
         ))
         calendar = user.get("google_calendar")
         if calendar is not None:

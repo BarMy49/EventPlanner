@@ -20,6 +20,7 @@ MVP aplikacji do planowania eventów.
 - Użytkownicy widzą tylko osoby ze swoich grup i ich zajęte terminy, a administrator widzi wszystkich
 - Do grupy dołącza się przez link z zaproszeniem
 - Każdy może zmienić swoje hasło, a administrator może wysłać jednorazowy link do ustawienia nowego
+- Aplikacja jest po polsku i po angielsku. Każdy wybiera swój język
 
 ## Uruchomienie backendu
 
@@ -147,6 +148,29 @@ Link działa raz, przez 24 godziny. Zmiana hasła wylogowuje wszystkie inne urz�
 Jeśli to administrator nie może się zalogować, ustaw nowe `ADMIN_PASSWORD` w `.env` i uruchom
 `docker compose up -d`.
 
+## Języki
+
+Język wybiera się na liście obok przycisku motywu, także na stronie logowania. Kto nic nie wybrał, widzi polski.
+Aplikacja zapamiętuje wybór na koncie, więc działa on też na innych urządzeniach i w powiadomieniach.
+Powiadomienia, które już przyszły, zostają w poprzednim języku. Wpisy w Kalendarzu Google zmieniają język same.
+
+Każdy język to dwa pliki JSON o tej samej nazwie:
+
+- `frontend/src/locales/pl.json` – wszystko, co widać na stronie,
+- `backend/app/locales/pl.json` – komunikaty o błędach, powiadomienia i wpisy w Kalendarzu Google.
+
+**Zmiana tekstu:** popraw go w pliku. Fragmenty w klamrach, np. `{name}`, aplikacja zastępuje wartościami.
+
+**Nowy tekst:** dodaj ten sam klucz do pliku każdego języka i użyj go w kodzie: `t('groups.join')` w JavaScript,
+`t("errors.group_not_found")` w Pythonie. W Pythonie tekst dla innej osoby niż ta, która wysłała zapytanie, wymaga też
+jej języka: `t("...", user_language(user))`. Teksty z liczbą mają kilka form, jak `events.dateCount`.
+
+**Nowy język:** skopiuj oba pliki `en.json`, na przykład jako `de.json`, i przetłumacz teksty. Na początku pliku
+z `frontend` wpisz nazwę języka i jego kod dla dat (`"locale": "de-DE"`). Język sam pojawi się na liście, a teksty,
+których w nim brakuje, będą po polsku.
+
+Testy sprawdzają, czy wszystkie języki mają te same teksty i czy istnieje każdy tekst użyty w kodzie.
+
 ## Google Calendar
 
 Po ustawieniu zmiennych `GOOGLE_OAUTH_*`, `GOOGLE_TOKEN_ENCRYPTION_KEY` oraz
@@ -164,6 +188,8 @@ w Kalendarzu Google zostaje tylko wybrany termin, a odwołane wydarzenia są z n
 
 - Otwarte głosowanie ma tytuł „Głosowanie: nazwa”, a utworzone wydarzenie samą nazwę.
 - Opis podaje autora, uczestników, koniec głosowania albo jego wynik i link do wydarzenia w aplikacji.
+- Każdy ma wpisy w języku, który wybrał w aplikacji. Po zmianie tekstów `calendar_entry` w plikach językowych zwiększ
+  `ENTRIES_VERSION` w `backend/app/calendar_sync.py`, żeby poprawić też istniejące wpisy.
 - Po aktualizacji aplikacji oraz po zmianie nazwy lub usunięciu użytkownika backend sam poprawia bieżące
   i przyszłe wpisy wszystkich połączonych osób. Minionych wydarzeń już nie zmienia.
 

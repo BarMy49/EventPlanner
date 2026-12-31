@@ -20,6 +20,7 @@ from pywebpush import WebPushException, webpush
 from .auth import get_current_user
 from .config import push_contact
 from .helpers import find_user_by_id
+from .i18n import t
 from .schemas import PushKeyOut, PushSubscriptionIn
 from .store import load_data, transaction
 
@@ -52,9 +53,9 @@ def get_push_key(current_user: dict = Depends(get_current_user)):
 @router.post("/subscriptions")
 def add_push_subscription(data: PushSubscriptionIn, current_user: dict = Depends(get_current_user)):
     if not _is_push_service(data.endpoint):
-        raise HTTPException(status_code=400, detail="Unknown push service")
+        raise HTTPException(status_code=400, detail=t("errors.unknown_push_service"))
     if _decoded_length(data.keys.p256dh) != 65 or _decoded_length(data.keys.auth) != 16:
-        raise HTTPException(status_code=400, detail="Invalid push subscription keys")
+        raise HTTPException(status_code=400, detail=t("errors.invalid_push_keys"))
 
     with transaction() as store:
         # Someone else may have used this browser before.

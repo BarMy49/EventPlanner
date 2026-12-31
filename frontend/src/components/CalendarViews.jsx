@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
+import { t } from '../i18n.js';
 import {
-  DAYS,
-  SHORT_DAYS,
   DAY_NAME_FORMATTER,
   MONTH_NAME_FORMATTER,
   addDays,
@@ -26,7 +25,7 @@ export function MonthCalendar({ visibleDate, slots, proposals }) {
   return (
     <div className="month-calendar">
       <div className="weekday-row">
-        {DAYS.map((day) => <div className="weekday" key={day}>{day}</div>)}
+        {t('calendar.weekdays').map((day) => <div className="weekday" key={day}>{day}</div>)}
       </div>
       <div className="month-grid">
         {days.map((day) => {
@@ -89,7 +88,7 @@ function MiniMonth({ date, slots, onOpenMonth }) {
         {MONTH_NAME_FORMATTER.format(date)}
       </button>
       <div className="mini-weekdays">
-        {SHORT_DAYS.map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
+        {t('calendar.weekdayLetters').map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
       </div>
       <div className="mini-grid">
         {days.map(({ day, people }) => {
@@ -148,7 +147,7 @@ export function EventsCalendar({ visibleDate, slots, proposals }) {
   return (
     <div className="events-calendar">
       {days.length === 0 && (
-        <p className="empty-state events-empty">Brak wydarzeń i zajętych terminów w tym miesiącu.</p>
+        <p className="empty-state events-empty">{t('calendar.empty')}</p>
       )}
       {days.map((day) => (
         <section className="events-day" key={day.date.toISOString()}>
@@ -157,14 +156,14 @@ export function EventsCalendar({ visibleDate, slots, proposals }) {
               <strong>{formatDate(day.date)}</strong>
               <span>{DAY_NAME_FORMATTER.format(day.date)}</span>
             </div>
-            <small>Wpisy: {day.items.length}</small>
+            <small>{t('calendar.entryCount', { count: day.items.length })}</small>
           </div>
           <div className="events-list">
             {day.items.map((item) => {
               if (item.type === 'busy') {
                 return (
                   <article className="calendar-event busy" key={item.id}>
-                    <span className="event-kind busy">Zajęte</span>
+                    <span className="event-kind busy">{t('calendar.busy')}</span>
                     <div className="event-details">
                       <b>{item.slot.username}</b>
                       <span>{formatProposalDateRange(item.slot)}</span>
@@ -182,8 +181,8 @@ export function EventsCalendar({ visibleDate, slots, proposals }) {
                   <div className="event-details">
                     <b>{item.proposal.title}</b>
                     <span>{formatProposalDateRange(item.proposal)}</span>
-                    <small>Autor: {item.proposal.creator_username}</small>
-                    <small>Uczestnicy: {formatProposalParticipants(item.proposal)}</small>
+                    <small>{t('events.author', { name: item.proposal.creator_username })}</small>
+                    <small>{t('events.participantList', { names: formatProposalParticipants(item.proposal) })}</small>
                   </div>
                 </article>
               );

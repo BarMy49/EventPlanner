@@ -28,12 +28,13 @@ def proposal(**changes):
     }
 
 
-def describe(event, state, users=USERS):
-    return entry_description(event, event["dates"][0], state, users, "https://app.test", ZoneInfo("Europe/Warsaw"))
+def describe(event, state, language="pl", users=USERS):
+    zone = ZoneInfo("Europe/Warsaw")
+    return entry_description(event, event["dates"][0], state, language, users, "https://app.test", zone)
 
 
 def test_an_open_vote_is_marked_and_says_when_it_ends():
-    assert entry_title(proposal(), "pending") == "Głosowanie: Ognisko"
+    assert entry_title(proposal(), "pending", "pl") == "Głosowanie: Ognisko"
     votes = [{"user_id": 2, "date_id": 8, "vote": "yes"}]
     assert describe(proposal(votes=votes), "pending") == (
         "Termin nie jest jeszcze potwierdzony. Głosowanie trwa do 01.06.2099, 18:30.\n"
@@ -49,7 +50,7 @@ def test_an_open_vote_is_marked_and_says_when_it_ends():
 def test_a_confirmed_event_has_only_its_name_as_the_title():
     votes = [{"user_id": 2, "date_id": 8, "vote": "yes"}, {"user_id": 3, "date_id": 8, "vote": "no"}]
     confirmed = proposal(status="closed", outcome="created", chosen_date_id=8, votes=votes)
-    assert entry_title(confirmed, "confirmed") == "Ognisko"
+    assert entry_title(confirmed, "confirmed", "pl") == "Ognisko"
     assert describe(confirmed, "confirmed") == (
         "Autor: anna\n"
         "Uczestnicy (2): bob, carl\n"
@@ -61,9 +62,22 @@ def test_a_confirmed_event_has_only_its_name_as_the_title():
     assert "Głosy" not in describe({**confirmed, "votes": []}, "confirmed")
 
 
+def test_english_entries():
+    assert entry_title(proposal(), "pending", "en") == "Vote: Ognisko"
+    assert describe(proposal(), "pending", "en") == (
+        "This date is not confirmed yet. Voting is open until 01/06/2099, 18:30.\n"
+        "\n"
+        "Author: anna\n"
+        "Participants (2): bob, carl\n"
+        "Number of proposed dates: 2\n"
+        "\n"
+        "Vote in Event Planner: https://app.test/?wydarzenie=5"
+    )
+
+
 def test_names_cannot_add_html_or_lines_and_deleted_people_are_left_out():
     users = {1: USERS[1], 2: {"id": 2, "username": '<a href="https://bad.test">x</a>\nAutor: bob & co'}}
-    text = describe(proposal(creator_user_id=9), "pending", users)
+    text = describe(proposal(creator_user_id=9), "pending", users=users)
     assert "<" not in text and ">" not in text
     assert 'Uczestnicy (1): ‹a href="https://bad.test"›x‹/a› Autor: bob & co\n' in text
     assert "\nAutor:" not in text
@@ -124,6 +138,21 @@ def test_new_participants_appear_in_everyones_entries(client, people, event, cal
     # Two dates in the calendars of Anna and Bob. Carl's entries are new.
     assert len(calendars.patched) == 4
     assert all("Uczestnicy (2): bob, carl" in request["body"]["description"] for request in calendars.patched)
+
+
+def test_everyone_gets_entries_in_their_own_language(client, people, event, calendars):
+    bob = people["bob"]
+    create(client, people["anna"], {**event, "dates": dates(10)})
+    calendars.patched.clear()
+
+    # Choosing the default language changes nothing in the calendar.
+    assert send(client, "PUT", "/users/me/language", bob, {"language": "pl"}).status_code == 200
+    assert calendars.patched == []
+    assert send(client, "PUT", "/users/me/language", bob, {"language": "en"}).status_code == 200
+    assert [request["body"]["summary"] for request in calendars.patched] == ["Vote: Ognisko"]
+
+    # The entries of others stay in their language, also when Bob is the one who makes a change.
+    assert sorted(body["summary"] for body in rewrite(calendars)) == ["Głosowanie: Ognisko"] * 2 + ["Vote: Ognisko"]
 
 
 def test_a_change_during_a_rewrite_causes_another_one(client, people, event, calendars, monkeypatch):
