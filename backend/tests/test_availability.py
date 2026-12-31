@@ -19,6 +19,8 @@ def at(month, day, hour=0, minute=0, year=YEAR):
 
 
 def local(value):
+    if len(value) == 10:
+        return f"{value[5:]} 00:00"
     return datetime.fromisoformat(value).astimezone(WARSAW).strftime("%m-%d %H:%M")
 
 
@@ -254,7 +256,7 @@ def test_a_database_from_before_busy_hours_is_upgraded(data_file):
 
     store.init_database()
     assert store.load_data()["busy_slots"] == [{
-        "id": 4, "user_id": 1, "start_time": "2026-01-10T00:00:00+00:00", "end_time": "2026-01-12T00:00:00+00:00",
+        "id": 4, "user_id": 1, "start_time": "2026-01-10", "end_time": "2026-01-12",
         "is_all_day": True, "repeat": None, "repeat_until": None, "time_zone": None,
     }]
 

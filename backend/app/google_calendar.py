@@ -173,8 +173,7 @@ class GoogleCalendarService:
         return user["id"] == proposal.get("creator_user_id") or user["id"] in proposal.get("participant_user_ids", [])
 
     def _is_current_or_future(self, date: dict) -> bool:
-        _, end = self._local_times(date)
-        return end.date() > datetime.now(self._timezone()).date()
+        return parse_time(date["end_time"]) > datetime.now(timezone.utc)
 
     def _event_body(self, proposal: dict, date: dict, state: str) -> dict:
         start, end = self._local_times(date)
@@ -212,12 +211,15 @@ class GoogleCalendarService:
             
         return body
 
+    def _is_gone(self, exc: Exception) -> bool:
+        """Whether Google says that the person already deleted the event."""
+        return getattr(exc, "status_code", None) in (404, 410)
+
     def _delete_event(self, api, event_id: str) -> None:
         try:
             api.events().delete(calendarId="primary", eventId=event_id, sendUpdates="none").execute()
         except Exception as exc:
-            # 404 and 410 mean that the person already deleted the event.
-            if getattr(exc, "status_code", None) not in (404, 410):
+            if not self._is_gone(exc):
                 raise CalendarIntegrationError("Google Calendar event could not be removed") from exc
 
     def _upsert_event(self, api, link: dict | None, proposal: dict, date: dict, state: str) -> dict:
@@ -233,7 +235,7 @@ class GoogleCalendarService:
                 ).execute()
                 return {"event_id": event["id"], "state": state}
             except Exception as exc:
-                if "404" not in str(exc):
+                if not self._is_gone(exc):
                     raise CalendarIntegrationError("Google Calendar event could not be updated") from exc
         try:
             event = api.events().insert(calendarId="primary", body=body, sendUpdates="none").execute()

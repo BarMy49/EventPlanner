@@ -100,7 +100,8 @@ def test_dates_and_deadline_must_leave_time_to_vote(client, people, event):
         ({"vote_deadline": hours_from_now(-1)}, 400),
         ({"vote_deadline": day(12)}, 400),
         ({"vote_deadline": day(9)}, 200),
-        ({"dates": [today]}, 200),
+        ({"dates": [{"start_time": "2099-06-10", "end_time": "2099-06-11"}], "is_all_day": False}, 400),
+        ({"dates": [today], "is_all_day": False}, 200),
     ):
         response = send(client, "POST", "/proposals", people["anna"], {**event, **change})
         assert response.status_code == status, (change, response.text)
@@ -111,6 +112,16 @@ def test_dates_and_deadline_must_leave_time_to_vote(client, people, event):
 def test_the_same_date_is_kept_once(client, people, event):
     in_another_zone = {"start_time": "2099-06-10T02:00:00+02:00", "end_time": "2099-06-11T02:00:00+02:00"}
     assert len(create(client, people["anna"], {**event, "dates": [*dates(10), in_another_zone]})["dates"]) == 1
+
+
+def test_a_date_keeps_its_votes_when_the_event_gets_hours(client, people, event):
+    proposal = create(client, people["anna"], {**event, "dates": dates(10)})
+    vote(client, people["bob"], proposal, "yes")
+    whole_day = {"start_time": "2099-06-10T00:00:00+02:00", "end_time": "2099-06-11T00:00:00+02:00"}
+    change = {**event, "dates": [whole_day], "is_all_day": False}
+    timed = send(client, "PUT", f"/proposals/{proposal['id']}", people["anna"], change).json()
+    assert (timed["dates"][0]["id"], timed["dates"][0]["start_time"]) == (proposal["dates"][0]["id"], whole_day["start_time"])
+    assert names(timed["pending_voters"]) == ["carl"]
 
 
 def test_votes_decide_when_the_deadline_passes(client, people, event):
@@ -135,7 +146,8 @@ def test_votes_decide_when_the_deadline_passes(client, people, event):
 
 def test_votes_without_a_deadline_end_when_the_first_date_starts(client, people, event):
     proposal = create(client, people["anna"], {**event, "dates": dates(10)})
-    assert proposal["voting_ends_at"] == proposal["start_time"]
+    # Midnight in Warsaw.
+    assert (proposal["start_time"], proposal["voting_ends_at"]) == ("2099-06-10", "2099-06-09T22:00:00Z")
     # Older versions could save times without a zone.
     move_time(proposal["id"], created_at="2020-01-01T00:00:00", start_time="2020-02-01T00:00:00", end_time="2020-02-02T00:00:00")
     main.end_votes_after_deadline()

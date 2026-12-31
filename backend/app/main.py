@@ -4,7 +4,7 @@ from itertools import islice
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Depends, HTTPException, Query, status
+from fastapi import FastAPI, Depends, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
@@ -32,15 +32,17 @@ from .schemas import (
 )
 from .auth import hash_password, verify_password, create_access_token, get_current_user, set_password
 from .store import init_database, load_data, parse_time, transaction, find_user_by_username
+from .attempts import limited_attempts, login_limits
 from .availability import find_conflicts, free_days, free_hours, occurrences
-from .config import cors_origins, event_time_zone
+from .config import check_secret_key, cors_origins, event_time_zone
+from .dates import event_zone, plain_dates, to_time
 from .group_routes import router as group_router
-from .groups import add_member, find_group, remove_from_all_groups, visible_user_ids
+from .groups import add_member, find_group, find_group_by_invite, remove_from_all_groups, visible_user_ids
 from .password_routes import router as password_router
 from .helpers import (
     ensure_admin_user, user_public, is_admin, require_admin,
     ensure_unique_username, find_user_by_id, admin_count,
-    slot_fields, slot_public, resolve_target_user_id, proposal_visible_to_user, proposal_public,
+    saved_period, slot_fields, slot_public, resolve_target_user_id, proposal_visible_to_user, proposal_public,
     resolve_participant_user_ids, now_iso, find_proposal, close_proposal_if_all_voted,
     close_proposal_record, proposal_outcome, require_proposal_manager,
     require_proposal_date, require_time_to_vote, chosen_date, drop_stale_votes,
@@ -81,6 +83,7 @@ def end_votes_after_deadline() -> None:
 
 @app.on_event("startup")
 def startup() -> None:
+    check_secret_key()
     init_database()
     ensure_admin_user()
     push.ensure_push_key()
@@ -100,8 +103,13 @@ def root():
 
 @app.post("/auth/register", response_model=UserOut)
 def register(data: UserCreate):
+    """Needs the code of a group's invite link. It does not add the person to that group: they confirm that later."""
+    if not data.invite_code:
+        raise HTTPException(status_code=403, detail="Do założenia konta potrzebujesz linku z zaproszeniem.")
+    find_group_by_invite(load_data(), data.invite_code)  # Refuses a wrong code before the slow hashing.
     password_hash = hash_password(data.password)
     with transaction() as store:
+        find_group_by_invite(store, data.invite_code)
         ensure_unique_username(store, data.username)
         user = {
             "id": store["next_user_id"],
@@ -115,10 +123,11 @@ def register(data: UserCreate):
 
 
 @app.post("/auth/login", response_model=Token)
-def login(form: OAuth2PasswordRequestForm = Depends()):
-    user = find_user_by_username(form.username)
-    if not user or not verify_password(form.password, user["password_hash"]):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bad username or password")
+def login(request: Request, form: OAuth2PasswordRequestForm = Depends()):
+    with limited_attempts(login_limits(form.username, request)):
+        user = find_user_by_username(load_data(), form.username)
+        if not verify_password(form.password, user["password_hash"] if user else None):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bad username or password")
     return Token(access_token=create_access_token(user))
 
 
@@ -246,16 +255,12 @@ def list_users(current_user: dict = Depends(get_current_user)):
 @app.post("/users", response_model=UserOut)
 def create_user_by_admin(data: UserAdminCreate, current_user: dict = Depends(get_current_user)):
     require_admin(current_user)
-    username = data.username.strip()
-    if not username:
-        raise HTTPException(status_code=400, detail="Username is required")
-
     password_hash = hash_password(data.password)
     with transaction() as store:
-        ensure_unique_username(store, username)
+        ensure_unique_username(store, data.username)
         user = {
             "id": store["next_user_id"],
-            "username": username,
+            "username": data.username,
             "password_hash": password_hash,
             "is_admin": data.is_admin,
         }
@@ -277,14 +282,12 @@ def update_user_by_admin(
     with transaction() as store:
         user = find_user_by_id(store, user_id)
 
-        if data.username is not None:
-            username = data.username.strip()
-            if not username:
-                raise HTTPException(status_code=400, detail="Username is required")
-            if user_id == current_user["id"] and username != user["username"]:
+        # The form always sends the name. An old name that is too close to another one may stay.
+        if data.username is not None and data.username != user["username"].strip():
+            if user_id == current_user["id"]:
                 raise HTTPException(status_code=400, detail="Cannot rename your own account while logged in")
-            ensure_unique_username(store, username, except_user_id=user_id)
-            user["username"] = username
+            ensure_unique_username(store, data.username, except_user_id=user_id)
+            user["username"] = data.username
 
         if password_hash:
             set_password(user, password_hash)
@@ -343,7 +346,7 @@ def list_busy(current_user: dict = Depends(get_current_user)):
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
     visible_ids = visible_user_ids(store, current_user)
-    slots = sorted((s for s in store["busy_slots"] if s["user_id"] in visible_ids), key=lambda s: s["start_time"])
+    slots = sorted((s for s in store["busy_slots"] if s["user_id"] in visible_ids), key=lambda s: parse_time(s["start_time"]))
     return [slot_public(s, users_by_id) for s in slots]
 
 
@@ -394,6 +397,10 @@ def delete_busy(slot_id: int, current_user: dict = Depends(get_current_user)):
     return {"deleted": True}
 
 
+def public_period(period: tuple[datetime, datetime], is_all_day: bool) -> dict:
+    return dict(zip(("start_time", "end_time"), plain_dates(*period) if is_all_day else period))
+
+
 @app.get("/busy/occurrences", response_model=list[BusySlotOut])
 def list_busy_occurrences(start: PlannerDateTime, end: PlannerDateTime, current_user: dict = Depends(get_current_user)):
     """
@@ -405,12 +412,14 @@ def list_busy_occurrences(start: PlannerDateTime, end: PlannerDateTime, current_
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
     visible_ids = visible_user_ids(store, current_user)
-    dates = [
-        slot_public(slot, users_by_id).model_copy(update={"start_time": slot_start, "end_time": slot_end})
-        for slot in store["busy_slots"] if slot["user_id"] in visible_ids
-        for slot_start, slot_end in occurrences(slot, start, end)
+    periods = sorted(
+        ((period, slot) for slot in store["busy_slots"] if slot["user_id"] in visible_ids for period in occurrences(slot, start, end)),
+        key=lambda item: (item[0][0], item[1]["id"]),
+    )
+    return [
+        slot_public(slot, users_by_id).model_copy(update=public_period(period, slot["is_all_day"]))
+        for period, slot in periods
     ]
-    return sorted(dates, key=lambda slot: (slot.start_time, slot.id))
 
 
 @app.post("/availability/conflicts", response_model=list[ConflictOut])
@@ -418,7 +427,8 @@ def list_conflicts(data: ConflictQuery, current_user: dict = Depends(get_current
     """
     Sprawdza, kto z uczestników i autor wydarzenia jest zajęty w podanym terminie.
     """
-    if data.end_time <= data.start_time:
+    start, end = to_time(data.start_time), to_time(data.end_time)
+    if end <= start:
         raise HTTPException(status_code=400, detail="end_time must be after start_time")
     store = load_data()
     users_by_id = {u["id"]: u for u in store["users"]}
@@ -427,12 +437,11 @@ def list_conflicts(data: ConflictQuery, current_user: dict = Depends(get_current
         ConflictOut(
             user_id=user_id,
             username=users_by_id[user_id]["username"],
-            start_time=start,
-            end_time=end,
             is_all_day=record["is_all_day"],
             event_title=record["title"] if "title" in record and proposal_visible_to_user(record, current_user) else None,
+            **public_period(period, record["is_all_day"]),
         )
-        for user_id, record, (start, end) in find_conflicts(store, user_ids, data.start_time, data.end_time)
+        for user_id, record, period in find_conflicts(store, user_ids, start, end)
     ]
 
 
@@ -447,10 +456,11 @@ def suggest_dates(data: SuggestionQuery, current_user: dict = Depends(get_curren
         raise HTTPException(status_code=400, detail=f"The period can have at most {MAX_PERIOD_DAYS} days")
     store = load_data()
     user_ids = [current_user["id"], *resolve_participant_user_ids(store, data.participant_user_ids, current_user)]
-    zone = ZoneInfo(data.time_zone or event_time_zone())
     if data.is_all_day:
-        found = free_days(store, user_ids, data.first_day, data.last_day, data.days, zone)
+        periods = free_days(store, user_ids, data.first_day, data.last_day, data.days, event_zone())
+        found = (plain_dates(*period) for period in periods)
     else:
+        zone = ZoneInfo(data.time_zone or event_time_zone())
         found = free_hours(
             store, user_ids, data.first_day, data.last_day, timedelta(minutes=data.minutes),
             data.day_start, data.day_end, zone, datetime.now(timezone.utc),
@@ -468,7 +478,7 @@ def list_proposals(current_user: dict = Depends(get_current_user)):
         for proposal in store["proposals"]
         if proposal_visible_to_user(proposal, current_user)
     ]
-    return sorted(proposals, key=lambda proposal: (proposal.status == "closed", proposal.start_time, proposal.id))
+    return sorted(proposals, key=lambda proposal: (proposal.status == "closed", to_time(proposal.start_time), proposal.id))
 
 
 def apply_proposal_input(store: dict, proposal: dict, data: ProposalInput) -> list[dict]:
@@ -476,13 +486,12 @@ def apply_proposal_input(store: dict, proposal: dict, data: ProposalInput) -> li
     title = data.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Event title is required")
-    if any(date.end_time <= date.start_time for date in data.dates):
-        raise HTTPException(status_code=400, detail="end_time must be after start_time")
+    dates = [saved_period(date.start_time, date.end_time, data.is_all_day) for date in data.dates]
 
     proposal["title"] = title
     proposal["is_all_day"] = data.is_all_day
     proposal["vote_deadline"] = data.vote_deadline.isoformat() if data.vote_deadline else None
-    removed_dates = set_proposal_dates(store, proposal, [(date.start_time, date.end_time) for date in data.dates])
+    removed_dates = set_proposal_dates(store, proposal, dates)
     require_time_to_vote(proposal)
     return removed_dates
 

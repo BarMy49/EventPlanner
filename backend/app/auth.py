@@ -1,27 +1,40 @@
 import hashlib
 import hmac
-import os
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+from passlib.exc import PasswordValueError
+from .config import secret_key
 from .store import load_data
 
-SECRET_KEY = os.getenv("SECRET_KEY", "CHANGE_ME_IN_PRODUCTION")
+SECRET_KEY = secret_key()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7
+# bcrypt uses only this much of a password. Older versions of it ignored the rest, newer ones refuse it.
+MAX_PASSWORD_BYTES = 72
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
-def verify_password(plain_password: str, password_hash: str) -> bool:
-    return pwd_context.verify(plain_password, password_hash)
+def verify_password(plain_password: str, password_hash: str | None) -> bool:
+    if not password_hash:
+        # As slow as a real check, so that the time does not show which names exist.
+        return pwd_context.dummy_verify()
+    try:
+        return pwd_context.verify(_password_bytes(plain_password), password_hash)
+    except PasswordValueError:
+        return False
 
 
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+    return pwd_context.hash(_password_bytes(password))
+
+
+def _password_bytes(password: str) -> bytes:
+    return password.encode()[:MAX_PASSWORD_BYTES]
 
 
 def set_password(user: dict, password_hash: str) -> None:

@@ -8,6 +8,12 @@ DEFAULT_CORS_ORIGINS = ["http://localhost", "http://127.0.0.1"]
 DEFAULT_APP_PUBLIC_URL = "http://localhost"
 DEFAULT_EVENT_TIME_ZONE = "Europe/Warsaw"
 
+# Values that anyone can read in the public repository: the defaults of this and older versions,
+# .env.example and docker-compose.local.yml.
+DEFAULT_SECRET_KEY = "CHANGE_ME_IN_PRODUCTION"
+PUBLIC_SECRET_KEYS = {"", DEFAULT_SECRET_KEY, "replace-with-a-long-random-secret", "local-only-not-a-secret"}
+PUBLIC_ADMIN_PASSWORDS = {DEFAULT_ADMIN_PASSWORD, "replace-with-a-strong-password"}
+
 
 @dataclass(frozen=True)
 class GoogleCalendarConfig:
@@ -22,6 +28,26 @@ def admin_credentials() -> tuple[str, str]:
     username = os.getenv("ADMIN_USERNAME", DEFAULT_ADMIN_USERNAME).strip() or DEFAULT_ADMIN_USERNAME
     password = os.getenv("ADMIN_PASSWORD") or DEFAULT_ADMIN_PASSWORD
     return username, password
+
+def secret_key() -> str:
+    return os.getenv("SECRET_KEY") or DEFAULT_SECRET_KEY
+
+
+def public_secrets_allowed() -> bool:
+    """Only for your own computer: docker-compose.local.yml, development and tests."""
+    return os.getenv("ALLOW_PUBLIC_SECRETS", "").strip().lower() == "true"
+
+
+def check_secret_key() -> None:
+    """Refuses to start with a key that anyone could use to make a login for any account."""
+    if secret_key().strip() in PUBLIC_SECRET_KEYS and not public_secrets_allowed():
+        raise RuntimeError(
+            "SECRET_KEY is not set, or it is an example value that anyone can read in the public repository "
+            "and use to log in as an admin. Set SECRET_KEY in .env to a long random value, for example the output "
+            "of: openssl rand -hex 32. Then start the app again. No data is lost, but everyone has to log in again. "
+            "If you run the app only on your own computer, you can set ALLOW_PUBLIC_SECRETS=true instead."
+        )
+
 
 def cors_origins() -> list[str]:
     raw = os.getenv("CORS_ORIGINS")

@@ -12,8 +12,11 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .data_file import read_data_file
+from .dates import parse_time, whole_days
+from .names import name_key, trim_usernames
 
 # Where data was kept before the database. It is imported once and never written to.
 DATA_FILE = Path(os.getenv("DATA_FILE", Path(__file__).resolve().parent.parent / "data.json"))
@@ -22,8 +25,32 @@ BUSY_TIMEOUT_SECONDS = 30
 # Uvicorn shows this logger's messages by default, so they appear in `docker compose logs`.
 logger = logging.getLogger("uvicorn.error")
 
-# Each entry upgrades the database by one version. Append new entries, and never edit one that
-# has been released.
+
+def _use_plain_dates(conn: sqlite3.Connection) -> None:
+    """All-day dates were saved as midnight in the time zone of whoever added them. See dates.py."""
+    def convert(row: sqlite3.Row, zone: str | None) -> tuple[str, str]:
+        days = whole_days(parse_time(row["start_time"]), parse_time(row["end_time"]), ZoneInfo(zone) if zone else None)
+        return days[0].isoformat(), days[1].isoformat()
+
+    for row in conn.execute("SELECT * FROM busy_slots WHERE is_all_day = 1").fetchall():
+        conn.execute(
+            "UPDATE busy_slots SET start_time = ?, end_time = ?, time_zone = NULL WHERE id = ?",
+            (*convert(row, row["time_zone"]), row["id"]),
+        )
+    for row in conn.execute(
+        "SELECT * FROM proposal_dates WHERE proposal_id IN (SELECT id FROM proposals WHERE is_all_day = 1)"
+    ).fetchall():
+        conn.execute("UPDATE proposal_dates SET start_time = ?, end_time = ? WHERE id = ?", (*convert(row, None), row["id"]))
+
+
+def _trim_usernames(conn: sqlite3.Connection) -> None:
+    users = [dict(row) for row in conn.execute("SELECT id, username FROM users ORDER BY id")]
+    trim_usernames(users)
+    conn.executemany("UPDATE users SET username = :username WHERE id = :id", users)
+
+
+# Each entry upgrades the database by one version, with SQL statements or functions. Append new
+# entries, and never edit one that has been released.
 #
 # References between people, busy slots and proposals have no foreign key, because old data can
 # point to a deleted user, which the app shows as "unknown". Calendar links outlive their
@@ -160,6 +187,7 @@ MIGRATIONS = [
         )""",
         "CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
     ],
+    [_use_plain_dates, _trim_usernames],
 ]
 
 COUNTERS = ("next_user_id", "next_slot_id", "next_proposal_id", "next_group_id", "next_date_id", "next_notification_id")
@@ -228,7 +256,7 @@ def init_database() -> None:
             raise RuntimeError(f"{path} was created by a newer version of the app. Update the app to use it.")
         for statements in MIGRATIONS[version:]:
             for statement in statements:
-                conn.execute(statement)
+                statement(conn) if callable(statement) else conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
         if version == 0:
             if DATA_FILE.exists():
@@ -238,12 +266,6 @@ def init_database() -> None:
         else:
             _warn_about_ignored_data_file(conn)
         conn.execute("COMMIT")
-
-
-def parse_time(value: str) -> datetime:
-    """Times saved by old versions or sent straight to the API can lack a time zone. They count as UTC."""
-    time = datetime.fromisoformat(value)
-    return time if time.tzinfo else time.replace(tzinfo=timezone.utc)
 
 
 def load_data() -> dict[str, Any]:
@@ -268,9 +290,11 @@ def transaction() -> Iterator[dict[str, Any]]:
         conn.execute("COMMIT")
 
 
-def find_user_by_username(username: str) -> dict[str, Any] | None:
-    data = load_data()
-    return next((u for u in data["users"] if u["username"] == username), None)
+def find_user_by_username(data: dict[str, Any], username: str) -> dict[str, Any] | None:
+    """Old accounts can share a key. Each of them is then found only by its exact name."""
+    same_key = [user for user in data["users"] if name_key(user["username"]) == name_key(username)]
+    exact = next((user for user in same_key if user["username"] == username), None)
+    return exact or (same_key[0] if len(same_key) == 1 else None)
 
 
 def _connect() -> sqlite3.Connection:
