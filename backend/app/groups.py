@@ -7,6 +7,8 @@ import secrets
 
 from fastapi import HTTPException
 
+from .i18n import t
+
 
 def visible_user_ids(store: dict, user: dict) -> set[int]:
     """The people whose name and busy dates this user may see, always including the user."""
@@ -31,14 +33,14 @@ def can_manage_group(group: dict, user: dict) -> bool:
 def find_group(store: dict, group_id: int, user: dict) -> dict:
     group = next((item for item in visible_groups(store, user) if item["id"] == group_id), None)
     if not group:
-        raise HTTPException(status_code=404, detail="Nie ma takiej grupy.")
+        raise HTTPException(status_code=404, detail=t("errors.group_not_found"))
     return group
 
 
 def find_managed_group(store: dict, group_id: int, user: dict) -> dict:
     group = find_group(store, group_id, user)
     if not can_manage_group(group, user):
-        raise HTTPException(status_code=403, detail="Grupą zarządza jej założyciel albo administrator.")
+        raise HTTPException(status_code=403, detail=t("errors.group_manager_only"))
     return group
 
 
@@ -47,7 +49,7 @@ def find_group_by_invite(store: dict, code: str) -> dict:
         (item for item in store["groups"] if secrets.compare_digest(item["invite_code"].encode(), code.encode())), None,
     )
     if not group:
-        raise HTTPException(status_code=404, detail="To zaproszenie jest nieaktualne. Poproś o nowy link.")
+        raise HTTPException(status_code=404, detail=t("errors.invite_invalid"))
     return group
 
 

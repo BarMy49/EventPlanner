@@ -6,6 +6,7 @@ from .groups import (
     remove_member, visible_groups,
 )
 from .helpers import find_user_by_id, is_admin, now_iso, require_admin, user_public
+from .i18n import t
 from .schemas import GroupInvite, GroupInviteOut, GroupMemberAdd, GroupName, GroupOut
 from .store import load_data, transaction
 
@@ -107,6 +108,6 @@ def remove_group_member(group_id: int, user_id: int, current_user: dict = Depend
         if user_id != current_user["id"]:
             find_managed_group(store, group_id, current_user)
         if user_id not in group["member_user_ids"]:
-            raise HTTPException(status_code=404, detail="Tej osoby nie ma w grupie.")
+            raise HTTPException(status_code=404, detail=t("errors.member_not_found"))
         remove_member(store, group, user_id)
     return {"deleted": True}

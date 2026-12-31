@@ -76,7 +76,7 @@ def test_first_start_imports_the_old_data_file(data_file):
             (1, "admin", True), (5, "bob", False), (2, "Zażółć", False),
         ]
         slots = client.get("/busy", headers=admin).json()
-        assert [(s["id"], s["username"]) for s in slots] == [(3, "Zażółć"), (7, "unknown")]
+        assert [(s["id"], s["username"]) for s in slots] == [(3, "Zażółć"), (7, "nieznana osoba")]
 
         kino, gory = client.get("/proposals", headers=anna).json()
         assert (kino["title"], kino["status"], kino["is_all_day"], kino["dates"][0]["my_vote"]) == ("Kino", "open", False, None)

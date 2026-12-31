@@ -98,9 +98,9 @@ def test_everyone_hears_when_a_deadline_ends_the_vote(client, people, event):
 def test_old_notifications_make_room_for_new_ones(client, admin_headers):
     with store.transaction() as data:
         for number in range(55):
-            notify(data, {1}, f"Test {number}", "")
+            notify(data, {1}, "cancelled", {"id": 1, "title": str(number)})
     listed = client.get("/notifications", headers=admin_headers).json()
-    assert (len(listed), listed[0]["title"], listed[-1]["title"]) == (50, "Test 54", "Test 5")
+    assert (len(listed), listed[0]["title"], listed[-1]["title"]) == (50, "Odwołane: 54", "Odwołane: 5")
 
 
 def test_browsers_get_an_encrypted_and_signed_push(client, people, event, push_service):
