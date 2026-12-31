@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, BellOff, BellRing } from 'lucide-react';
+import { t } from '../i18n.js';
 import { formatDateTime } from '../utils/proposals.js';
 import { isPushSupported, needsHomeScreen } from '../utils/push.js';
 
@@ -60,25 +61,25 @@ export default function NotificationBell({ notifications, isPushOn, onRead, onTo
       className="secondary"
       onClick={toggle}
       aria-expanded={isOpen}
-      aria-label={unread.length ? `Powiadomienia, nowe: ${unread.length}` : 'Powiadomienia'}
-      title="Powiadomienia"
+      aria-label={unread.length ? t('notifications.titleWithNew', { count: unread.length }) : t('notifications.title')}
+      title={t('notifications.title')}
     >
       <Bell size={18}/>
       {unread.length > 0 && <span className="notification-count">{unread.length}</span>}
     </button>
-    {isOpen && <section className="card notification-list" aria-label="Lista powiadomień">
+    {isOpen && <section className="card notification-list" aria-label={t('notifications.list')}>
       <div className="notification-push">
         {isPushSupported() && (
           <button type="button" className="secondary" onClick={togglePush} disabled={isBusy}>
-            {isPushOn ? <><BellOff size={16}/> Wyłącz na tym urządzeniu</> : <><BellRing size={16}/> Powiadamiaj mnie na tym urządzeniu</>}
+            {isPushOn ? <><BellOff size={16}/> {t('notifications.turnOff')}</> : <><BellRing size={16}/> {t('notifications.turnOn')}</>}
           </button>
         )}
-        {isPushSupported() && !isPushOn && <small>Dowiesz się o nowych głosowaniach i wynikach także wtedy, gdy aplikacja jest zamknięta.</small>}
-        {needsHomeScreen() && <small>Aby dostawać powiadomienia na iPhonie lub iPadzie, wybierz w Safari „Udostępnij”, potem „Do ekranu początkowego”, i otwórz aplikację z nowej ikony.</small>}
-        {!isPushSupported() && !needsHomeScreen() && <small>Ta przeglądarka nie może pokazywać powiadomień, gdy aplikacja jest zamknięta.</small>}
+        {isPushSupported() && !isPushOn && <small>{t('notifications.turnOnHelp')}</small>}
+        {needsHomeScreen() && <small>{t('notifications.homeScreenHelp')}</small>}
+        {!isPushSupported() && !needsHomeScreen() && <small>{t('notifications.unsupported')}</small>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      {notifications.length === 0 && <p className="empty-state">Brak powiadomień.</p>}
+      {notifications.length === 0 && <p className="empty-state">{t('notifications.empty')}</p>}
       {notifications.map((item) => (
         <button
           type="button"

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import GroupItem from './GroupItem.jsx';
+import { t } from '../i18n.js';
 
 export default function GroupsPanel({ className, groups, users, currentUser, api, save }) {
   const [name, setName] = useState('');
@@ -11,16 +12,16 @@ export default function GroupsPanel({ className, groups, users, currentUser, api
   }
 
   return <section className={`card groups-card side-card ${className}`}>
-    <p>Zajęte terminy widzą tylko osoby z tej samej grupy. Tylko one mogą też zapraszać się na wydarzenia.</p>
+    <p>{t('groups.intro')}</p>
     <form className="group-form" onSubmit={createGroup}>
       <label>
-        Nowa grupa
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Np. Rodzina" maxLength={80} required />
+        {t('groups.new')}
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('groups.namePlaceholder')} maxLength={80} required />
       </label>
-      <button><Plus size={18}/> Utwórz grupę</button>
+      <button><Plus size={18}/> {t('groups.create')}</button>
     </form>
     <div className="group-list">
-      {groups.length === 0 && <p className="empty-state">Brak grup.</p>}
+      {groups.length === 0 && <p className="empty-state">{t('groups.empty')}</p>}
       {groups.map((group) => <GroupItem group={group} users={users} currentUser={currentUser} api={api} save={save} key={group.id} />)}
     </div>
   </section>;

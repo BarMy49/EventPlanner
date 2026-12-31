@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Save, X } from 'lucide-react';
 import BusyDateFields from './BusyDateFields.jsx';
 import UserSelect from './UserSelect.jsx';
+import { t } from '../i18n.js';
 import { buildBusyPayload, busyDatesFromSlot } from '../utils/busy.js';
 
 export default function BusyEditForm({ slot, users, isAdmin, api, save, onClose }) {
@@ -12,7 +13,7 @@ export default function BusyEditForm({ slot, users, isAdmin, api, save, onClose 
     e.preventDefault();
     save(() => {
       if (isAdmin && !userId) {
-        throw new Error('Wybierz użytkownika dla edytowanego terminu.');
+        throw new Error(t('busy.chooseUserForEdited'));
       }
       return api(`/busy/${slot.id}`, { method: 'PUT', json: buildBusyPayload(dates, isAdmin ? userId : null) });
     }, onClose);
@@ -21,10 +22,10 @@ export default function BusyEditForm({ slot, users, isAdmin, api, save, onClose 
   return <form className="slot-edit" onSubmit={updateBusy}>
     {isAdmin && <UserSelect users={users} value={userId} onChange={setUserId} />}
     <BusyDateFields dates={dates} onChange={setDates} />
-    {slot.repeat && <p>Zmiana obejmie wszystkie powtórzenia.</p>}
+    {slot.repeat && <p>{t('busy.changesAllRepeats')}</p>}
     <div className="slot-actions">
-      <button type="button" className="secondary" onClick={onClose}><X size={16}/> Anuluj</button>
-      <button><Save size={16}/> Zapisz</button>
+      <button type="button" className="secondary" onClick={onClose}><X size={16}/> {t('common.cancel')}</button>
+      <button><Save size={16}/> {t('common.save')}</button>
     </div>
   </form>;
 }

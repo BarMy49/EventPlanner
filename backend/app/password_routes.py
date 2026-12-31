@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from .auth import create_access_token, get_current_user, hash_password, set_password, verify_password
 from .helpers import find_user_by_id, require_admin
+from .i18n import t
 from .schemas import (
     PasswordChange, PasswordReset, PasswordResetLink, PasswordResetToken, PasswordResetUser, Token,
 )
@@ -20,7 +21,7 @@ router = APIRouter()
 def change_own_password(data: PasswordChange, current_user: dict = Depends(get_current_user)):
     """Logs out all other devices. The returned token keeps this one logged in."""
     if not verify_password(data.current_password, current_user["password_hash"]):
-        raise HTTPException(status_code=400, detail="Obecne hasło jest nieprawidłowe.")
+        raise HTTPException(status_code=400, detail=t("errors.wrong_current_password"))
     password_hash = hash_password(data.new_password)
     with transaction() as store:
         user = find_user_by_id(store, current_user["id"])
@@ -69,4 +70,4 @@ def find_user_by_reset_token(store: dict, token: str) -> dict:
         if reset and secrets.compare_digest(reset["token_hash"], token_hash):
             if datetime.fromisoformat(reset["expires_at"]) > datetime.now(timezone.utc):
                 return user
-    raise HTTPException(status_code=400, detail="Ten link wygasł albo został już użyty. Poproś administratora o nowy.")
+    raise HTTPException(status_code=400, detail=t("errors.reset_link_invalid"))

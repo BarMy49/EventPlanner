@@ -2,12 +2,13 @@ from datetime import date, datetime, time, timezone
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator, model_validator
+from .i18n import TEXTS, t
 
 def check_time_zone(name: str) -> str:
     try:
         ZoneInfo(name)
     except (KeyError, ValueError, OSError):
-        raise ValueError("Unknown time zone")
+        raise ValueError(t("errors.unknown_time_zone"))
     return name
 
 # The limits catch typos such as the year 0026 and keep date calculations within Python's range.
@@ -33,6 +34,20 @@ class UserOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+class CurrentUserOut(UserOut):
+    # Empty until the person chooses one.
+    language: str | None = None
+
+class LanguageChoice(BaseModel):
+    language: str
+
+    @field_validator("language")
+    @classmethod
+    def check_language(cls, value: str) -> str:
+        if value not in TEXTS:
+            raise ValueError(t("errors.unknown_language"))
+        return value
 
 class UserAdminCreate(BaseModel):
     username: str = Field(min_length=3, max_length=80)
@@ -241,7 +256,7 @@ class GroupName(BaseModel):
     def strip_name(cls, value: str) -> str:
         value = value.strip()
         if not value:
-            raise ValueError("Podaj nazwę grupy.")
+            raise ValueError(t("errors.group_name_required"))
         return value
 
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildProposalPayload, dateRowAWeekLater, dateRowFrom, formatDateCount, newDateRow, toDateTimeInputValue } from './proposals.js';
+import { buildProposalPayload, dateRowAWeekLater, dateRowFrom, newDateRow, toDateTimeInputValue } from './proposals.js';
 
 const row = (day, startTime = '18:00', endTime = '20:00') => ({ start: `2026-05-${day}`, end: `2026-05-${day}`, startTime, endTime });
 const at = (...parts) => new Date(2026, 4, ...parts).toISOString();
@@ -43,9 +43,5 @@ describe('event form', () => {
     expect(dateRowFrom({ start_time: at(12), end_time: at(13) }, true)).toMatchObject({ start: '2026-05-12', end: '2026-05-12' });
     expect(newDateRow()).toMatchObject({ start: '2026-05-10', end: '2026-05-10' });
     expect(toDateTimeInputValue(at(9, 7, 5))).toBe('2026-05-09T07:05');
-  });
-
-  it('counts dates in Polish', () => {
-    expect([1, 2, 5, 12, 22].map(formatDateCount)).toEqual(['1 termin', '2 terminy', '5 terminów', '12 terminów', '22 terminy']);
   });
 });

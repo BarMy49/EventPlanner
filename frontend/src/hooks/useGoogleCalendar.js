@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { t } from '../i18n.js';
 
-const RESULT_MESSAGES = {
-  connected: 'Google Calendar został połączony.',
-  'sync-error': 'Google Calendar został połączony, ale synchronizacja wymaga ponowienia.',
-  cancelled: 'Połączenie z Google Calendar zostało anulowane.',
-  error: 'Nie udało się połączyć z Google Calendar.',
+const RESULT_KEYS = {
+  connected: 'googleCalendar.connected',
+  'sync-error': 'googleCalendar.connectedNotSynced',
+  cancelled: 'googleCalendar.connectionCancelled',
+  error: 'googleCalendar.connectionFailed',
 };
 
 export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
@@ -14,7 +15,7 @@ export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
   useEffect(() => {
     const result = new URLSearchParams(window.location.search).get('googleCalendar');
     if (!result) return;
-    setMessage(RESULT_MESSAGES[result] || 'Nie udało się odczytać odpowiedzi Google Calendar.');
+    setMessage(t(RESULT_KEYS[result] || 'googleCalendar.unknownResult'));
     window.history.replaceState({}, '', window.location.pathname);
   }, []);
 
@@ -36,7 +37,7 @@ export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
     try {
       const data = await api('/integrations/google-calendar/sync', { method: 'POST' });
       setCalendarConnection(data);
-      setMessage(data.last_error || 'Google Calendar został zsynchronizowany.');
+      setMessage(data.last_error || t('googleCalendar.synced'));
     } catch (err) {
       setMessage(err.message);
     } finally {
@@ -45,7 +46,7 @@ export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
   }
 
   async function disconnectCalendar() {
-    if (!window.confirm('Odłączyć Google Calendar i usunąć przyszłe wydarzenia utworzone przez Event Planner?')) {
+    if (!window.confirm(t('googleCalendar.confirmDisconnect'))) {
       return;
     }
     setMessage('');
@@ -53,7 +54,7 @@ export function useGoogleCalendar({ api, setMessage, setCalendarConnection }) {
     try {
       const data = await api('/integrations/google-calendar/connection', { method: 'DELETE' });
       setCalendarConnection(data);
-      setMessage('Google Calendar został odłączony.');
+      setMessage(t('googleCalendar.disconnected'));
     } catch (err) {
       setMessage(err.message);
     } finally {

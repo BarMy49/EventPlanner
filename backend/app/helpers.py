@@ -6,6 +6,7 @@ from .auth import hash_password, set_password, verify_password
 from .store import parse_time, transaction
 from .config import admin_credentials, event_time_zone
 from .groups import visible_user_ids
+from .i18n import t
 
 def user_public(user: dict) -> UserOut:
     return UserOut(id=user["id"], username=user["username"], is_admin=bool(user.get("is_admin")))
@@ -15,7 +16,7 @@ def slot_public(slot: dict, users_by_id: dict[int, dict]) -> BusySlotOut:
     return BusySlotOut(
         id=slot["id"],
         user_id=slot["user_id"],
-        username=user["username"] if user else "unknown",
+        username=user["username"] if user else t("unknown_user"),
         start_time=parse_time(slot["start_time"]),
         end_time=parse_time(slot["end_time"]),
         is_all_day=slot["is_all_day"],
@@ -26,7 +27,7 @@ def slot_public(slot: dict, users_by_id: dict[int, dict]) -> BusySlotOut:
 def slot_fields(data: BusySlotCreate) -> dict:
     """The saved form of the dates in a busy slot request."""
     if data.end_time <= data.start_time:
-        raise HTTPException(status_code=400, detail="end_time must be after start_time")
+        raise HTTPException(status_code=400, detail=t("errors.end_before_start"))
     fields = {
         "start_time": data.start_time.isoformat(),
         "end_time": data.end_time.isoformat(),
@@ -40,7 +41,7 @@ def slot_fields(data: BusySlotCreate) -> dict:
         fields["time_zone"] = data.time_zone or event_time_zone()
         if data.repeat_until:
             if data.repeat_until < data.start_time.astimezone(ZoneInfo(fields["time_zone"])).date():
-                raise HTTPException(status_code=400, detail="repeat_until must not be before start_time")
+                raise HTTPException(status_code=400, detail=t("errors.repeat_ends_too_early"))
             fields["repeat_until"] = data.repeat_until.isoformat()
     return fields
 
@@ -49,17 +50,17 @@ def is_admin(user: dict) -> bool:
 
 def require_admin(user: dict) -> None:
     if not is_admin(user):
-        raise HTTPException(status_code=403, detail="Admin privileges required")
+        raise HTTPException(status_code=403, detail=t("errors.admin_only"))
 
 def find_user_by_id(store: dict, user_id: int) -> dict:
     user = next((item for item in store["users"] if item["id"] == user_id), None)
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=t("errors.user_not_found"))
     return user
 
 def ensure_unique_username(store: dict, username: str, except_user_id: int | None = None) -> None:
     if any(user["username"] == username and user["id"] != except_user_id for user in store["users"]):
-        raise HTTPException(status_code=409, detail="Username already exists")
+        raise HTTPException(status_code=409, detail=t("errors.username_taken"))
 
 def admin_count(store: dict) -> int:
     return sum(1 for user in store["users"] if user.get("is_admin"))
@@ -70,9 +71,9 @@ def now_iso() -> str:
 def resolve_target_user_id(user_id: int | None, current_user: dict, store: dict, default_user_id: int) -> int:
     target_user_id = user_id if user_id is not None else default_user_id
     if target_user_id != current_user["id"] and not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Only admins can manage other users' busy slots")
+        raise HTTPException(status_code=403, detail=t("errors.slot_of_someone_else"))
     if not any(u["id"] == target_user_id for u in store["users"]):
-        raise HTTPException(status_code=404, detail="Target user not found")
+        raise HTTPException(status_code=404, detail=t("errors.user_not_found"))
     return target_user_id
 
 def date_results(proposal: dict, date: dict) -> dict:
@@ -212,9 +213,9 @@ def drop_stale_votes(proposal: dict) -> None:
 def require_time_to_vote(proposal: dict) -> None:
     deadline = proposal.get("vote_deadline")
     if deadline and parse_time(deadline) > first_end(proposal):
-        raise HTTPException(status_code=400, detail="The voting deadline must be before the end of the first date")
+        raise HTTPException(status_code=400, detail=t("errors.deadline_too_late"))
     if voting_has_ended(proposal):
-        raise HTTPException(status_code=400, detail="Voting would already be over. Choose a later date or deadline")
+        raise HTTPException(status_code=400, detail=t("errors.voting_already_over"))
 
 def resolve_participant_user_ids(
     store: dict, participant_user_ids: list[int], current_user: dict, creator_user_id: int | None = None,
@@ -226,14 +227,14 @@ def resolve_participant_user_ids(
             participant_ids.append(user_id)
 
     if not participant_ids:
-        raise HTTPException(status_code=400, detail="Choose at least one event participant")
+        raise HTTPException(status_code=400, detail=t("errors.participants_required"))
     if (creator_user_id or current_user["id"]) in participant_ids:
-        raise HTTPException(status_code=400, detail="Event creator cannot be a participant")
+        raise HTTPException(status_code=400, detail=t("errors.creator_as_participant"))
 
     # Someone outside the creator's groups gets the same answer as someone who does not exist.
     allowed_user_ids = {user["id"] for user in store["users"]} & visible_user_ids(store, current_user)
     if not allowed_user_ids.issuperset(participant_ids):
-        raise HTTPException(status_code=404, detail="Participant user not found")
+        raise HTTPException(status_code=404, detail=t("errors.participant_not_found"))
 
     return participant_ids
 
@@ -248,7 +249,7 @@ def proposal_public(proposal: dict, users_by_id: dict[int, dict], current_user: 
     return ProposalOut(
         id=proposal["id"],
         creator_user_id=proposal["creator_user_id"],
-        creator_username=creator["username"] if creator else "unknown",
+        creator_username=creator["username"] if creator else t("unknown_user"),
         title=proposal["title"],
         start_time=parse_time(main_date["start_time"]),
         end_time=parse_time(main_date["end_time"]),
@@ -281,16 +282,16 @@ def proposal_public(proposal: dict, users_by_id: dict[int, dict], current_user: 
 def find_proposal(store: dict, proposal_id: int) -> dict:
     proposal = next((item for item in store["proposals"] if item["id"] == proposal_id), None)
     if not proposal:
-        raise HTTPException(status_code=404, detail="Event proposal not found")
+        raise HTTPException(status_code=404, detail=t("errors.event_not_found"))
     return proposal
 
 def require_proposal_manager(proposal: dict, current_user: dict) -> None:
     if proposal["creator_user_id"] != current_user["id"] and not is_admin(current_user):
-        raise HTTPException(status_code=403, detail="Only the creator or admin can manage this event")
+        raise HTTPException(status_code=403, detail=t("errors.event_manager_only"))
 
 def require_proposal_date(proposal: dict, date_id: int) -> None:
     if all(date["id"] != date_id for date in proposal["dates"]):
-        raise HTTPException(status_code=404, detail="This event has no such date")
+        raise HTTPException(status_code=404, detail=t("errors.date_not_found"))
 
 def ensure_admin_user() -> None:
     username, password = admin_credentials()

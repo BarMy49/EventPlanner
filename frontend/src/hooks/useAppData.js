@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { t } from '../i18n.js';
 import { request } from '../utils/api.js';
 
 const EMPTY_DATA = {
@@ -52,7 +53,7 @@ export function useAppData() {
   // A login ends after a week, when the password changes, and when the account is deleted.
   function showError(err) {
     if (err.status === 401) logout();
-    setMessage(err.status === 401 ? 'Twoja sesja wygasła. Zaloguj się ponownie.' : err.message);
+    setMessage(err.status === 401 ? t('auth.sessionExpired') : err.message);
   }
 
   async function startSession(accessToken) {
@@ -86,7 +87,7 @@ export function useAppData() {
         body: form,
       });
       if (!login.access_token) {
-        throw new Error('Logowanie nie zwróciło tokena dostępu.');
+        throw new Error(t('auth.noToken'));
       }
       await startSession(login.access_token);
     } catch (err) {

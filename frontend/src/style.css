@@ -87,6 +87,7 @@ select,
 .proposal-item,
 .user-item,
 .secondary,
+.language-select,
 .view-toggle,
 .toggle,
 .status-pill,
@@ -138,7 +139,13 @@ input, select {
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 22px; box-shadow: var(--shadow); }
 .auth-page { height: 100dvh; display: grid; place-items: center; padding: 20px; position: relative; overflow: hidden; }
 .auth-card { width: min(420px, 100%); }
-.auth-page > .theme-toggle { position: absolute; top: 20px; right: 20px; }
+.page-settings { position: absolute; top: 20px; right: 20px; display: flex; gap: 10px; }
+.language-select { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); }
+.language-select:hover { border-color: var(--primary); }
+.language-select:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.language-select svg { flex: none; }
+.language-select select { width: auto; min-height: 0; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; font-size: 14px; font-weight: 700; cursor: pointer; }
+.language-select option { background: var(--surface); }
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 900; color: var(--primary); }
 .link { background: transparent; color: var(--primary); padding-left: 0; }
 .link:hover { background: transparent; color: var(--primary-hover); }
@@ -323,6 +330,7 @@ p { color: var(--muted); margin: 0 0 8px; }
   .proposal-item,
   .user-item,
   .secondary,
+  .language-select,
   .view-toggle,
   .toggle,
   .status-pill,
@@ -427,7 +435,8 @@ p { color: var(--muted); margin: 0 0 8px; }
 @media (max-width: 640px) {
   .app { padding: 10px; }
   .auth-page { height: auto; min-height: 100svh; overflow: auto; padding: 72px 12px 16px; }
-  .auth-page > .theme-toggle { top: 12px; right: 12px; }
+  .page-settings { top: 12px; right: 12px; }
+  .language-select { min-height: 44px; }
   .card { padding: 12px; }
   .auth-card { padding: 20px; }
   button { min-height: 44px; padding: 10px 12px; }

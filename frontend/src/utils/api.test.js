@@ -18,14 +18,14 @@ describe('API requests', () => {
     expect(options).toEqual({
       method: 'POST',
       body: '{"user_id":2}',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer abc' },
+      headers: { 'Accept-Language': 'pl', 'Content-Type': 'application/json', Authorization: 'Bearer abc' },
     });
   });
 
   it('sends no token or JSON header when there is none', async () => {
     const fetch = answer([]);
     await request('/busy');
-    expect(fetch.mock.calls[0][1]).toEqual({ headers: {} });
+    expect(fetch.mock.calls[0][1]).toEqual({ headers: { 'Accept-Language': 'pl' } });
   });
 
   it('turns a failed answer into an error with its status', async () => {
@@ -37,8 +37,8 @@ describe('API requests', () => {
 
   it('lists every field that failed validation', () => {
     expect(formatApiError({ detail: [
-      { loc: ['body', 'username'], msg: 'too short' },
-      { msg: 'wrong' },
-    ] })).toBe('username: too short wrong');
+      { loc: ['body', 'username'], msg: 'Nazwa: za krótka.' },
+      { loc: ['body', 'password'], msg: 'Hasło: za krótkie.' },
+    ] })).toBe('Nazwa: za krótka. Hasło: za krótkie.');
   });
 });

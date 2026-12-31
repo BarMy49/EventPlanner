@@ -3,6 +3,7 @@ import { Plus, Save, X } from 'lucide-react';
 import ConflictWarning from './ConflictWarning.jsx';
 import DateFinder from './DateFinder.jsx';
 import ProposalDateFields from './ProposalDateFields.jsx';
+import { t } from '../i18n.js';
 import { buildDateRange } from '../utils/calendar.js';
 import { buildProposalPayload, dateRowAWeekLater, dateRowFrom, newDateRow, toDateTimeInputValue } from '../utils/proposals.js';
 
@@ -81,26 +82,26 @@ export default function ProposalForm({ proposal, users, currentUser, busy, api, 
 
   return <form onSubmit={submit} className="proposal-form">
     <label>
-      Nazwa
+      {t('common.name')}
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="Spotkanie lub wyjazd"
+        placeholder={t('events.namePlaceholder')}
         minLength={3}
         maxLength={120}
         required
       />
     </label>
     <div className="participant-field">
-      <span>Uczestnicy</span>
-      <div className="participant-options" role="group" aria-label="Uczestnicy wydarzenia">
+      <span>{t('events.participants')}</span>
+      <div className="participant-options" role="group" aria-label={t('events.participantsLabel')}>
         {participantOptions.length === 0 && (
-          <span className="participant-empty">Brak dostępnych użytkowników.</span>
+          <span className="participant-empty">{t('events.noUsersToInvite')}</span>
         )}
         {participantOptions.map((user) => (
           <label className="participant-option" key={user.id}>
             <input type="checkbox" checked={participantIds.includes(user.id)} onChange={() => toggleParticipant(user.id)} />
-            <span>{user.username}{user.is_admin ? ' (admin)' : ''}</span>
+            <span>{user.is_admin ? t('common.userIsAdmin', { name: user.username }) : user.username}</span>
           </label>
         ))}
       </div>
@@ -108,7 +109,7 @@ export default function ProposalForm({ proposal, users, currentUser, busy, api, 
     <DateFinder api={api} participantIds={participantIds} busy={busy} onPick={pickDate} />
     <label className="checkbox-label">
       <input type="checkbox" checked={isAllDay} onChange={(e) => setIsAllDay(e.target.checked)} />
-      Całodniowe
+      {t('common.allDay')}
     </label>
     {dates.map((row, index) => {
       const range = rangeOf(row);
@@ -124,20 +125,20 @@ export default function ProposalForm({ proposal, users, currentUser, busy, api, 
       </ProposalDateFields>;
     })}
     {dates.length < MAX_DATES && (
-      <button type="button" className="secondary add-date" onClick={addDate}><Plus size={18}/> Dodaj kolejny termin</button>
+      <button type="button" className="secondary add-date" onClick={addDate}><Plus size={18}/> {t('events.addDate')}</button>
     )}
     <label className="deadline-field">
-      Koniec głosowania (opcjonalnie)
+      {t('events.deadline')}
       <input type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
-      <small>Bez tej daty głosowanie kończy się, gdy zaczyna się pierwszy termin.</small>
+      <small>{t('events.deadlineHelp')}</small>
     </label>
     {proposal ? (
       <div className="proposal-actions">
-        <button type="button" className="secondary" onClick={onClose}><X size={16}/> Anuluj</button>
-        <button><Save size={16}/> Zapisz</button>
+        <button type="button" className="secondary" onClick={onClose}><X size={16}/> {t('common.cancel')}</button>
+        <button><Save size={16}/> {t('common.save')}</button>
       </div>
     ) : (
-      <button><Plus size={18}/> Dodaj wydarzenie</button>
+      <button><Plus size={18}/> {t('events.add')}</button>
     )}
   </form>;
 }
