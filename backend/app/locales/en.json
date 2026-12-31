@@ -102,5 +102,15 @@
     "not_configured": "Google Calendar is not set up on the server.",
     "not_connected": "Google Calendar is not connected.",
     "reconnect": "The connection to Google Calendar has expired. Disconnect it and connect it again."
+  },
+  "calendar_entry": {
+    "voting_title": "Vote: {event}",
+    "voting_until": "This date is not confirmed yet. Voting is open until {date}.",
+    "author": "Author: {name}",
+    "participants": "Participants ({count}): {names}",
+    "date_count": "Number of proposed dates: {count}",
+    "votes": "Votes on this date: {yes} for, {no} against",
+    "vote_link": "Vote in Event Planner: {link}",
+    "details_link": "Details in Event Planner: {link}"
   }
 }

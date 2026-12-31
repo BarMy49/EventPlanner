@@ -15,7 +15,7 @@ from app import main, store
 from app.google_calendar import CalendarConfigurationError, CalendarIntegrationError, GoogleCalendarService
 
 from .conftest import auth, register
-from .test_google_calendar import configure_calendar, future_proposal
+from .test_google_calendar import USERS, configure_calendar, future_proposal
 
 
 @pytest.fixture()
@@ -52,7 +52,7 @@ def connected_user(service, **links):
 
 def test_sync_adds_missing_events_and_removes_those_of_deleted_proposals(service, google):
     user = connected_user(service, _7="old-event")
-    service.sync_user(user, [future_proposal()])
+    service.sync_user(user, [future_proposal()], USERS)
 
     assert google.tokens == ["secret"]
     assert [(method, path) for method, path, _ in google.requests] == [("DELETE", "old-event"), ("POST", "")]
@@ -64,7 +64,7 @@ def test_sync_adds_missing_events_and_removes_those_of_deleted_proposals(service
 
 @pytest.mark.parametrize(("is_all_day", "field"), [(True, "date"), (False, "dateTime")])
 def test_events_keep_their_dates_or_hours(service, google, is_all_day, field):
-    service.sync_user(connected_user(service), [{**future_proposal(), "is_all_day": is_all_day}])
+    service.sync_user(connected_user(service), [{**future_proposal(), "is_all_day": is_all_day}], USERS)
     [(_, _, body)] = google.requests
     assert field in body["start"] and field in body["end"]
     assert body["status"] == "tentative"
@@ -73,7 +73,7 @@ def test_events_keep_their_dates_or_hours(service, google, is_all_day, field):
 def test_an_event_deleted_in_google_is_created_again(service, google):
     google.answers["PATCH"] = 404
     user = connected_user(service, _44="gone")
-    service.sync_user(user, [future_proposal()])
+    service.sync_user(user, [future_proposal()], USERS)
     assert [method for method, _, _ in google.requests] == ["PATCH", "POST"]
     assert user["google_calendar"]["event_links"]["44"]["event_id"] == "new-2"
     assert user["google_calendar"]["last_error"] is None
@@ -82,7 +82,7 @@ def test_an_event_deleted_in_google_is_created_again(service, google):
 def test_removing_an_event_that_is_already_gone_is_fine(service, google):
     google.answers["DELETE"] = 404
     user = connected_user(service, _44="gone")
-    service.sync_user(user, [])
+    service.sync_user(user, [], USERS)
     assert user["google_calendar"]["event_links"] == {}
     assert user["google_calendar"]["last_error"] is None
 
@@ -97,7 +97,7 @@ def test_a_google_error_is_reported_and_the_link_is_kept(service, google, method
     links = {} if method == "POST" else {"_44": "google-44"}
     user = connected_user(service, **links)
     before = dict(user["google_calendar"]["event_links"])
-    service.sync_user(user, proposals)
+    service.sync_user(user, proposals, USERS)
     assert user["google_calendar"]["last_error"] == f"google_calendar.event_not_{error}"
     assert user["google_calendar"]["last_sync_at"] is None
     assert user["google_calendar"]["event_links"] == before
@@ -111,12 +111,12 @@ def test_withdrawn_access_and_a_changed_key_ask_to_reconnect(service, google, mo
 
     with monkeypatch.context() as patch:
         patch.setattr(Credentials, "refresh", refused)
-        service.sync_user(user, [future_proposal()])
+        service.sync_user(user, [future_proposal()], USERS)
     assert user["google_calendar"]["last_error"] == "google_calendar.reconnect"
 
     user["google_calendar"]["last_error"] = None
     monkeypatch.setenv("GOOGLE_TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
-    service.sync_user(user, [future_proposal()])
+    service.sync_user(user, [future_proposal()], USERS)
     assert user["google_calendar"]["last_error"] == "google_calendar.reconnect"
     assert google.requests == []
 

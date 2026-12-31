@@ -102,5 +102,15 @@
     "not_configured": "Google Calendar nie jest skonfigurowany na serwerze.",
     "not_connected": "Google Calendar nie jest połączony.",
     "reconnect": "Połączenie z Google Calendar wygasło. Odłącz go i połącz ponownie."
+  },
+  "calendar_entry": {
+    "voting_title": "Głosowanie: {event}",
+    "voting_until": "Termin nie jest jeszcze potwierdzony. Głosowanie trwa do {date}.",
+    "author": "Autor: {name}",
+    "participants": "Uczestnicy ({count}): {names}",
+    "date_count": "Liczba proponowanych terminów: {count}",
+    "votes": "Głosy na ten termin: {yes} za, {no} przeciw",
+    "vote_link": "Zagłosuj w Event Planner: {link}",
+    "details_link": "Szczegóły w Event Planner: {link}"
   }
 }

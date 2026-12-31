@@ -176,12 +176,12 @@ Jeśli to administrator nie może się zalogować, ustaw nowe `ADMIN_PASSWORD` w
 
 Język wybiera się na liście obok przycisku motywu, także na stronie logowania. Kto nic nie wybrał, widzi polski.
 Aplikacja zapamiętuje wybór na koncie, więc działa on też na innych urządzeniach i w powiadomieniach.
-Powiadomienia, które już przyszły, zostają w poprzednim języku.
+Powiadomienia, które już przyszły, zostają w poprzednim języku. Wpisy w Kalendarzu Google zmieniają język same.
 
 Każdy język to dwa pliki JSON o tej samej nazwie:
 
 - `frontend/src/locales/pl.json` – wszystko, co widać na stronie,
-- `backend/app/locales/pl.json` – komunikaty o błędach i powiadomienia.
+- `backend/app/locales/pl.json` – komunikaty o błędach, powiadomienia i wpisy w Kalendarzu Google.
 
 **Zmiana tekstu:** popraw go w pliku. Fragmenty w klamrach, np. `{name}`, aplikacja zastępuje wartościami.
 
@@ -209,6 +209,13 @@ https://twoja-domena.example/api/integrations/google-calendar/callback
 Po połączeniu aplikacja synchronizuje bieżące i przyszłe propozycje danego użytkownika:
 otwarte głosowania są oznaczone jako oczekujące, każdy termin osobno. Gdy wydarzenie zostaje utworzone,
 w Kalendarzu Google zostaje tylko wybrany termin, a odwołane wydarzenia są z niego usuwane.
+
+- Otwarte głosowanie ma tytuł „Głosowanie: nazwa”, a utworzone wydarzenie samą nazwę.
+- Opis podaje autora, uczestników, koniec głosowania albo jego wynik i link do wydarzenia w aplikacji.
+- Każdy ma wpisy w języku, który wybrał w aplikacji. Po zmianie tekstów `calendar_entry` w plikach językowych zwiększ
+  `ENTRIES_VERSION` w `backend/app/calendar_sync.py`, żeby poprawić też istniejące wpisy.
+- Po aktualizacji aplikacji oraz po zmianie nazwy lub usunięciu użytkownika backend sam poprawia bieżące
+  i przyszłe wpisy wszystkich połączonych osób. Minionych wydarzeń już nie zmienia.
 
 ## Gdzie są dane?
 
