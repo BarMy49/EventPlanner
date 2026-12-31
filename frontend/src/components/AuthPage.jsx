@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import LanguageSelect from './LanguageSelect.jsx';
+import Message from './Message.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import { t } from '../i18n.js';
 
-export default function AuthPage({ message, invite, theme, onToggleTheme, language, onChangeLanguage, onSubmit }) {
+export default function AuthPage({ message, invite, theme, onToggleTheme, language, onChangeLanguage, onSubmit, onCloseMessage }) {
   // The API creates an account only for someone with an invite.
   const canSignUp = Boolean(invite) && !invite.error;
   const [chosenMode, setMode] = useState('register');
@@ -12,10 +14,11 @@ export default function AuthPage({ message, invite, theme, onToggleTheme, langua
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showHelp, setShowHelp] = useState(false);
+  const [isSending, sendOnce] = useOneAtATime(onSubmit);
 
   function submit(event) {
     event.preventDefault();
-    onSubmit({ mode, username, password, inviteCode: invite?.code });
+    sendOnce({ mode, username, password, inviteCode: invite?.code });
   }
 
   return <main className="auth-page">
@@ -32,16 +35,16 @@ export default function AuthPage({ message, invite, theme, onToggleTheme, langua
         </div>
       )}
       <form onSubmit={submit}>
-        <input placeholder={t('auth.username')} value={username} onChange={(event) => setUsername(event.target.value)} minLength={3} maxLength={80} autoComplete="username" required />
-        <input placeholder={t('auth.password')} type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} maxLength={128} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required />
-        <button>{mode === 'login' ? t('auth.logIn') : t('auth.signUp')}</button>
+        <label>{t('auth.username')}<input value={username} onChange={(event) => setUsername(event.target.value)} minLength={3} maxLength={80} autoComplete="username" required /></label>
+        <label>{t('auth.password')}<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} maxLength={128} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required /></label>
+        <button aria-disabled={isSending}>{mode === 'login' ? t('auth.logIn') : t('auth.signUp')}</button>
       </form>
       {canSignUp
         ? <button type="button" className="link" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? t('auth.switchToSignUp') : t('auth.switchToLogIn')}</button>
         : <p>{t('auth.signUpNeedsInvite')}</p>}
       {mode === 'login' && <button type="button" className="link" onClick={() => setShowHelp(!showHelp)} aria-expanded={showHelp}>{t('auth.forgotPassword')}</button>}
       {mode === 'login' && showHelp && <p>{t('auth.forgotPasswordHelp')}</p>}
-      {message && <p className="error">{message}</p>}
+      <Message message={message} onClose={onCloseMessage} />
     </section>
   </main>;
 }

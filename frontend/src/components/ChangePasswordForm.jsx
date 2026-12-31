@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Save, X } from 'lucide-react';
 import NewPasswordFields from './NewPasswordFields.jsx';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import { t } from '../i18n.js';
 
 export default function ChangePasswordForm({ username, onChangePassword, onClose }) {
@@ -9,9 +10,14 @@ export default function ChangePasswordForm({ username, onChangePassword, onClose
   const [repeated, setRepeated] = useState('');
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const [isSaving, saveOnce] = useOneAtATime(savePassword);
 
-  async function submit(event) {
+  function submit(event) {
     event.preventDefault();
+    saveOnce();
+  }
+
+  async function savePassword() {
     setError('');
     if (password !== repeated) {
       setError(t('passwords.differ'));
@@ -43,7 +49,7 @@ export default function ChangePasswordForm({ username, onChangePassword, onClose
     {error && <p className="error" role="alert">{error}</p>}
     <div className="user-actions">
       <button type="button" className="secondary" onClick={onClose}><X size={16}/> {t('common.cancel')}</button>
-      <button><Save size={16}/> {t('passwords.save')}</button>
+      <button aria-disabled={isSaving}><Save size={16}/> {t('passwords.save')}</button>
     </div>
   </form>;
 }

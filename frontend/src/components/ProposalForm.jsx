@@ -3,6 +3,7 @@ import { Plus, Save, X } from 'lucide-react';
 import ConflictWarning from './ConflictWarning.jsx';
 import DateFinder from './DateFinder.jsx';
 import ProposalDateFields from './ProposalDateFields.jsx';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import { t } from '../i18n.js';
 import { buildDateRange } from '../utils/calendar.js';
 import { buildProposalPayload, dateRowAWeekLater, dateRowFrom, newDateRow, toDateTimeInputValue } from '../utils/proposals.js';
@@ -22,6 +23,7 @@ export default function ProposalForm({ proposal, users, currentUser, busy, api, 
   ));
   const [deadline, setDeadline] = useState(proposal?.vote_deadline ? toDateTimeInputValue(proposal.vote_deadline) : '');
   const [checkedIds, setCheckedIds] = useState(() => (proposal?.participants ?? []).map((user) => user.id));
+  const [isSaving, saveOnce] = useOneAtATime(save);
 
   // People already in the event stay on the list even if the author no longer shares a group with them.
   const creatorId = proposal?.creator_user_id ?? currentUser?.id;
@@ -65,7 +67,7 @@ export default function ProposalForm({ proposal, users, currentUser, busy, api, 
 
   function submit(e) {
     e.preventDefault();
-    save(() => api(proposal ? `/proposals/${proposal.id}` : '/proposals', {
+    saveOnce(() => api(proposal ? `/proposals/${proposal.id}` : '/proposals', {
       method: proposal ? 'PUT' : 'POST',
       json: buildProposalPayload({ title, dates, isAllDay, deadline, participantIds, createdAt: proposal?.created_at }),
     }), onClose ?? resetForm);
@@ -135,10 +137,10 @@ export default function ProposalForm({ proposal, users, currentUser, busy, api, 
     {proposal ? (
       <div className="proposal-actions">
         <button type="button" className="secondary" onClick={onClose}><X size={16}/> {t('common.cancel')}</button>
-        <button><Save size={16}/> {t('common.save')}</button>
+        <button aria-disabled={isSaving}><Save size={16}/> {t('common.save')}</button>
       </div>
     ) : (
-      <button><Plus size={18}/> {t('events.add')}</button>
+      <button aria-disabled={isSaving}><Plus size={18}/> {t('events.add')}</button>
     )}
   </form>;
 }

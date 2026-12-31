@@ -5,6 +5,7 @@ import BusyPanel from './components/BusyPanel.jsx';
 import CalendarPanel from './components/CalendarPanel.jsx';
 import GroupsPanel from './components/GroupsPanel.jsx';
 import InviteBanner from './components/InviteBanner.jsx';
+import Message from './components/Message.jsx';
 import PanelTabs, { MOBILE_TABS, SIDE_TABS } from './components/PanelTabs.jsx';
 import ProposalsPanel from './components/ProposalsPanel.jsx';
 import ResetPasswordPage from './components/ResetPasswordPage.jsx';
@@ -38,7 +39,7 @@ function App() {
   const [leftPanel, setLeftPanel] = useState(openedEvent ? 'proposals' : 'slots');
   const [mobilePanel, setMobilePanel] = useState(openedEvent ? 'proposals' : 'slots');
   const busyOccurrences = useBusyOccurrences({ api, currentUser, busy, visibleDate, calendarView, setMessage });
-  const { notifications, isPushOn, markRead, togglePush } = useNotifications({ token, onNews: reload, onOpen: openEvent });
+  const { notifications, isPushOn, markRead, togglePush } = useNotifications({ token, api, onNews: reload, onOpen: openEvent });
 
   // The message is a finished text, so it would stay in the old language.
   function changeLanguage(code) {
@@ -78,7 +79,7 @@ function App() {
   }
 
   function joinGroup() {
-    save(() => api('/groups/join', { method: 'POST', json: { code: invite.code } }), () => {
+    return save(() => api('/groups/join', { method: 'POST', json: { code: invite.code } }), () => {
       clearInvite();
       openGroups();
     });
@@ -86,7 +87,7 @@ function App() {
 
   const settings = { theme, onToggleTheme: toggleTheme, language, onChangeLanguage: changeLanguage };
   if (resetCode) return <ResetPasswordPage code={resetCode} {...settings} onLogin={startSession} onClose={clearResetCode} />;
-  if (!token) return <AuthPage message={message} invite={invite} {...settings} onSubmit={submitAuth} />;
+  if (!token) return <AuthPage message={message} invite={invite} {...settings} onSubmit={submitAuth} onCloseMessage={() => setMessage('')} />;
 
   const calendarTitle = calendarView === 'year'
     ? YEAR_FORMATTER.format(visibleDate)
@@ -107,7 +108,7 @@ function App() {
       onLogout={logOutHere}
     />
 
-    {message && <p className="error">{message}</p>}
+    <Message message={message} onClose={() => setMessage('')} />
     {invite && <InviteBanner invite={invite} onJoin={joinGroup} onClose={clearInvite} />}
     {!invite && currentUser && !currentUser.is_admin && groups.length === 0 && (
       <div className="notice" role="status">
@@ -138,6 +139,7 @@ function App() {
         onToday={() => setVisibleDate(startOfDay(new Date()))}
         onViewChange={setCalendarView}
         onOpenMonth={openMonth}
+        onOpenEvent={openEvent}
       />
     </section>
   </main>;

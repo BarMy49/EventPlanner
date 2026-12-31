@@ -32,12 +32,13 @@ afterEach(() => {
 });
 
 function logIn() {
-  fireEvent.change(screen.getByPlaceholderText('Nazwa użytkownika'), { target: { value: ' anna ' } });
-  fireEvent.change(screen.getByPlaceholderText('Hasło'), { target: { value: 'password1' } });
+  fireEvent.change(screen.getByLabelText('Nazwa użytkownika'), { target: { value: ' anna ' } });
+  fireEvent.change(screen.getByLabelText('Hasło'), { target: { value: 'password1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Zaloguj' }));
 }
 
 const appShown = () => screen.findByRole('button', { name: 'Wyloguj' });
+const saveReady = (form) => waitFor(() => expect(form.querySelector('button').getAttribute('aria-disabled')).toBe('false'));
 const loginShown = () => screen.findByRole('button', { name: 'Zaloguj' });
 
 describe('App', () => {
@@ -60,8 +61,8 @@ describe('App', () => {
     window.location.hash = '#invite=abc';
     render(<App />);
     await screen.findByText(/Zaproszenie do grupy „Rodzina”/);
-    fireEvent.change(screen.getByPlaceholderText('Nazwa użytkownika'), { target: { value: 'anna' } });
-    fireEvent.change(screen.getByPlaceholderText('Hasło'), { target: { value: 'password1' } });
+    fireEvent.change(screen.getByLabelText('Nazwa użytkownika'), { target: { value: 'anna' } });
+    fireEvent.change(screen.getByLabelText('Hasło'), { target: { value: 'password1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Utwórz konto' }));
     await appShown();
     const { body } = requests.find(({ path }) => path === '/auth/register');
@@ -76,11 +77,20 @@ describe('App', () => {
     window.location.hash = '';
   });
 
+  it('loads everything once after a login', async () => {
+    render(<App />);
+    logIn();
+    await appShown();
+    await waitFor(() => expect(requests.some(({ path }) => path === '/busy/occurrences')).toBe(true));
+    const paths = requests.map(({ path }) => path);
+    expect(paths).toEqual([...new Set(paths)]);
+  });
+
   it('shows why a login failed and stays on the login page', async () => {
     answers['POST /auth/login'] = { status: 401, detail: 'Bad username or password' };
     render(<App />);
     logIn();
-    expect((await screen.findByText(/Bad username or password|Nieprawidł/)).className).toContain('error');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Bad username or password|Nieprawidł/);
     await loginShown();
     expect(localStorage.getItem('token')).toBeNull();
   });
@@ -90,6 +100,17 @@ describe('App', () => {
     answers['GET /users/me'] = { status: 401, detail: 'Invalid authentication credentials' };
     render(<App />);
     await loginShown();
+    expect(localStorage.getItem('token')).toBeNull();
+  });
+
+  it('returns to the login page when the login expires while the app is open', async () => {
+    localStorage.setItem('token', 'token-1');
+    const { container } = render(<App />);
+    await screen.findByText('anna', { selector: '.user-meta' });
+    answers['POST /busy'] = { status: 401, detail: 'Invalid authentication credentials' };
+    fireEvent.submit(container.querySelector('.slot-form'));
+    await loginShown();
+    expect(screen.getByRole('alert').textContent).toBe('Twoja sesja wygasła. Zaloguj się ponownie.');
     expect(localStorage.getItem('token')).toBeNull();
   });
 
@@ -106,8 +127,8 @@ describe('App', () => {
     logIn();
     fireEvent.click(await appShown());
     await loginShown();
-    expect(screen.getByPlaceholderText('Nazwa użytkownika').value).toBe('');
-    expect(screen.getByPlaceholderText('Hasło').value).toBe('');
+    expect(screen.getByLabelText('Nazwa użytkownika').value).toBe('');
+    expect(screen.getByLabelText('Hasło').value).toBe('');
     expect(localStorage.getItem('token')).toBeNull();
   });
 
@@ -122,12 +143,59 @@ describe('App', () => {
     expect(await screen.findByText('Za późno')).toBeTruthy();
 
     answers['POST /busy'] = { id: 5 };
+    await saveReady(form);
     const before = requests.length;
     fireEvent.submit(form);
     await waitFor(() => expect(requests.slice(before).map(({ method, path }) => `${method} ${path}`)).toEqual(
       expect.arrayContaining(['POST /busy', 'GET /busy']),
     ));
     await waitFor(() => expect(screen.queryByText('Za późno')).toBeNull());
+  });
+
+  it('saves once on a double click', async () => {
+    localStorage.setItem('token', 'token-1');
+    answers['POST /busy'] = { id: 5 };
+    const { container } = render(<App />);
+    await screen.findByText('anna', { selector: '.user-meta' });
+    const form = container.querySelector('.slot-form');
+    const saved = () => requests.filter(({ method, path }) => `${method} ${path}` === 'POST /busy').length;
+
+    fireEvent.submit(form);
+    // The first answer has arrived long before the second click.
+    await waitFor(() => expect(requests.filter(({ path }) => path === '/busy').length).toBeGreaterThan(2));
+    fireEvent.submit(form);
+    await saveReady(form);
+    expect(saved()).toBe(1);
+    fireEvent.submit(form);
+    expect(saved()).toBe(2);
+  });
+
+  it('asks before it deletes', async () => {
+    localStorage.setItem('token', 'token-1');
+    answers['GET /busy'] = [{ id: 7, user_id: 2, username: 'anna', start_time: '2026-06-10T00:00:00', end_time: '2026-06-11T00:00:00', is_all_day: true }];
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    render(<App />);
+    const deleted = () => requests.filter(({ method }) => method === 'DELETE').map(({ path }) => path);
+
+    const button = await screen.findByRole('button', { name: 'Usuń wpis: anna, 10.06.2026' });
+    fireEvent.click(button);
+    expect(confirm).toHaveBeenCalledWith('Usunąć zajęty termin: anna, 10.06.2026?');
+    expect(deleted()).toEqual([]);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(button);
+    await waitFor(() => expect(deleted()).toEqual(['/busy/7']));
+  });
+
+  it('shows good news as such, and closes it', async () => {
+    localStorage.setItem('token', 'token-1');
+    window.history.replaceState({}, '', '/?googleCalendar=connected');
+    render(<App />);
+    const text = await screen.findByText('Google Calendar został połączony.');
+    expect(text.closest('[role=status]').className).toContain('success');
+    fireEvent.click(screen.getByRole('button', { name: 'Zamknij komunikat' }));
+    expect(screen.queryByText('Google Calendar został połączony.')).toBeNull();
   });
 
   describe('language', () => {
@@ -142,8 +210,8 @@ describe('App', () => {
       expect(savedInAccount()).toEqual([]);
 
       choose('en');
-      fireEvent.change(screen.getByPlaceholderText('Username'), { target: { value: 'anna' } });
-      fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password1' } });
+      fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'anna' } });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password1' } });
       fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
       expect(await screen.findByRole('button', { name: 'Log out' })).toBeTruthy();
       await waitFor(() => expect(savedInAccount()).toEqual(['en']));

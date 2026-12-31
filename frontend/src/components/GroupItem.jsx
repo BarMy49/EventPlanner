@@ -1,19 +1,22 @@
 import { useState } from 'react';
-import { LogOut, Pencil, RefreshCw, Save, Trash2, UserPlus, X } from 'lucide-react';
+import { LogOut, Pencil, RefreshCw, Save, UserPlus, X } from 'lucide-react';
 import { linkWithCode } from '../hooks/useAddressCode.js';
+import { useOneAtATime } from '../hooks/useOneAtATime.js';
 import CopyLink from './CopyLink.jsx';
+import DeleteButton from './DeleteButton.jsx';
 import { t } from '../i18n.js';
 
 export default function GroupItem({ group, users, currentUser, api, save }) {
   const [newName, setNewName] = useState(null);
   const [addedUserId, setAddedUserId] = useState('');
+  const [isSaving, saveOnce] = useOneAtATime(save);
   const url = `/groups/${group.id}`;
   const memberIds = new Set(group.members.map((member) => member.id));
   const otherUsers = currentUser.is_admin ? users.filter((user) => !memberIds.has(user.id)) : [];
 
   function rename(event) {
     event.preventDefault();
-    save(() => api(url, { method: 'PUT', json: { name: newName } }), () => setNewName(null));
+    saveOnce(() => api(url, { method: 'PUT', json: { name: newName } }), () => setNewName(null));
   }
 
   function replaceInvite() {
@@ -23,7 +26,7 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
 
   function addMember(event) {
     event.preventDefault();
-    save(() => api(`${url}/members`, { method: 'POST', json: { user_id: Number(addedUserId) } }), () => setAddedUserId(''));
+    saveOnce(() => api(`${url}/members`, { method: 'POST', json: { user_id: Number(addedUserId) } }), () => setAddedUserId(''));
   }
 
   function removeMember(member) {
@@ -34,11 +37,6 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
     save(() => api(`${url}/members/${member.id}`, { method: 'DELETE' }));
   }
 
-  function deleteGroup() {
-    if (!window.confirm(t('groups.confirmDelete', { name: group.name }))) return;
-    save(() => api(url, { method: 'DELETE' }));
-  }
-
   return <article className="group-item">
     {newName === null ? (
       <div className="group-head">
@@ -46,7 +44,12 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
         {group.can_manage && (
           <div className="user-actions">
             <button type="button" className="secondary action-icon" onClick={() => setNewName(group.name)} title={t('groups.rename')} aria-label={t('groups.renameNamed', { name: group.name })}><Pencil size={16}/></button>
-            <button type="button" className="icon action-icon" onClick={deleteGroup} title={t('groups.delete')} aria-label={t('groups.deleteNamed', { name: group.name })}><Trash2 size={16}/></button>
+            <DeleteButton
+              title={t('groups.delete')}
+              label={t('groups.deleteNamed', { name: group.name })}
+              question={t('groups.confirmDelete', { name: group.name })}
+              onDelete={() => save(() => api(url, { method: 'DELETE' }))}
+            />
           </div>
         )}
       </div>
@@ -55,7 +58,7 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
         <label>{t('groups.name')}<input value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={80} required /></label>
         <div className="user-actions">
           <button type="button" className="secondary" onClick={() => setNewName(null)}><X size={16}/> {t('common.cancel')}</button>
-          <button><Save size={16}/> {t('common.save')}</button>
+          <button aria-disabled={isSaving}><Save size={16}/> {t('common.save')}</button>
         </div>
       </form>
     )}
@@ -79,7 +82,7 @@ export default function GroupItem({ group, users, currentUser, api, save }) {
           <option value="">{t('groups.addPerson')}</option>
           {otherUsers.map((user) => <option value={user.id} key={user.id}>{user.username}</option>)}
         </select>
-        <button className="secondary"><UserPlus size={16}/> {t('common.add')}</button>
+        <button className="secondary" aria-disabled={isSaving}><UserPlus size={16}/> {t('common.add')}</button>
       </form>
     )}
 

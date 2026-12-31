@@ -9,8 +9,8 @@ const shown = (day) => `${pad(day)}.${pad(month.getMonth() + 1)}.${month.getFull
 
 async function logIn(page) {
   await page.goto('/');
-  await page.getByPlaceholder('Nazwa użytkownika').fill('admin');
-  await page.getByPlaceholder('Hasło').fill('admin123');
+  await page.getByLabel('Nazwa użytkownika').fill('admin');
+  await page.getByLabel('Hasło').fill('admin123');
   await page.getByRole('button', { name: 'Zaloguj' }).click();
   await expect(page.getByText('Planowanie wydarzeń')).toBeVisible();
 }

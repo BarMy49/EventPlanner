@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 
 test('admin can log in, manage a busy period, and switch calendar views', async ({ page }) => {
   await page.goto('/');
-  await page.getByPlaceholder('Nazwa użytkownika').fill('admin');
-  await page.getByPlaceholder('Hasło').fill('admin123');
+  await page.getByLabel('Nazwa użytkownika').fill('admin');
+  await page.getByLabel('Hasło').fill('admin123');
   await page.getByRole('button', { name: 'Zaloguj' }).click();
   await expect(page.getByText('Planowanie wydarzeń')).toBeVisible();
   const busyForm = page.locator('.slot-form');
@@ -17,8 +17,8 @@ test('admin can log in, manage a busy period, and switch calendar views', async 
 
 test('admin can end an event as created or cancelled', async ({ page }) => {
   await page.goto('/');
-  await page.getByPlaceholder('Nazwa użytkownika').fill('admin');
-  await page.getByPlaceholder('Hasło').fill('admin123');
+  await page.getByLabel('Nazwa użytkownika').fill('admin');
+  await page.getByLabel('Hasło').fill('admin123');
   await page.getByRole('button', { name: 'Zaloguj' }).click();
 
   await page.locator('.side-tabs').getByRole('button', { name: 'Użytkownicy' }).click();

@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 
-const API = 'http://127.0.0.1:8001';
+const API = process.env.E2E_API || 'http://127.0.0.1:8001';
 
 async function post(path, options) {
   const response = await fetch(`${API}${path}`, { method: 'POST', ...options });
@@ -21,8 +21,8 @@ export async function newInviteCode() {
 // Creates an account and logs in, but does not join the group from the invite.
 export async function register(page, username, password = 'password1') {
   await page.goto(`/#invite=${await newInviteCode()}`);
-  await page.getByPlaceholder('Nazwa użytkownika').first().fill(username);
-  await page.getByPlaceholder('Hasło').fill(password);
+  await page.getByLabel('Nazwa użytkownika').first().fill(username);
+  await page.getByLabel('Hasło').fill(password);
   await page.getByRole('button', { name: 'Utwórz konto' }).click();
   await page.getByRole('button', { name: 'Nie teraz' }).click();
   await expect(page.getByRole('button', { name: 'Wyloguj' })).toBeVisible();

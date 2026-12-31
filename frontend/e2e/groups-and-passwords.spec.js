@@ -14,8 +14,8 @@ async function logIn(page, username, password) {
 }
 
 async function fillLogin(page, username, password) {
-  await page.getByPlaceholder('Nazwa użytkownika').first().fill(username);
-  await page.getByPlaceholder('Hasło').fill(password);
+  await page.getByLabel('Nazwa użytkownika').first().fill(username);
+  await page.getByLabel('Hasło').fill(password);
 }
 
 test('people see each other only after joining the same group', async ({ page, browser }) => {

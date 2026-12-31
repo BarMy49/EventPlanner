@@ -59,6 +59,19 @@ function formatHour(date) {
   return date.getMinutes() ? `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}` : String(date.getHours());
 }
 
+function formatHours(start, end, dayStart, dayEnd) {
+  return `${formatHour(start < dayStart ? dayStart : start)}-${end >= dayEnd ? 24 : formatHour(end)}`;
+}
+
+// The hours that an event takes on the given day, such as "17-19". Empty if it takes the whole day.
+export function getHoursOnDay({ start_time, end_time, is_all_day }, date) {
+  const start = parseTime(start_time);
+  const end = parseTime(end_time);
+  const dayStart = startOfDay(date);
+  const dayEnd = addDays(dayStart, 1);
+  return is_all_day || (start <= dayStart && end >= dayEnd) ? '' : formatHours(start, end, dayStart, dayEnd);
+}
+
 // Everyone busy on the given day. `hours` is empty for a person who is busy all day.
 export function getBusyPeople(slots, date) {
   const dayStart = startOfDay(date);
@@ -70,7 +83,7 @@ export function getBusyPeople(slots, date) {
     const end = parseTime(slot.end_time);
     const person = people.get(slot.username) || { username: slot.username, allDay: false, periods: [] };
     if (slot.is_all_day || (start <= dayStart && end >= dayEnd)) person.allDay = true;
-    person.periods.push([start < dayStart ? dayStart : start, end]);
+    person.periods.push([start, end]);
     people.set(slot.username, person);
   });
 
@@ -80,7 +93,7 @@ export function getBusyPeople(slots, date) {
       username,
       hours: allDay ? '' : periods
         .sort((a, b) => a[0] - b[0])
-        .map(([start, end]) => `${formatHour(start)}-${end >= dayEnd ? 24 : formatHour(end)}`)
+        .map(([start, end]) => formatHours(start, end, dayStart, dayEnd))
         .join(', '),
     }));
 }

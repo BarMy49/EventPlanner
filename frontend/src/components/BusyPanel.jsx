@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import BusyEditForm from './BusyEditForm.jsx';
 import BusyForm from './BusyForm.jsx';
+import DeleteButton from './DeleteButton.jsx';
 import { t } from '../i18n.js';
 import { describeRepeat } from '../utils/busy.js';
 import { formatProposalDateRange } from '../utils/calendar.js';
@@ -17,7 +18,7 @@ export default function BusyPanel({ className, busy, users, currentUser, api, sa
   }
 
   function deleteBusy(id) {
-    save(
+    return save(
       () => api(`/busy/${id}`, { method: 'DELETE' }),
       () => setEditingId((current) => (current === id ? null : current)),
     );
@@ -27,24 +28,34 @@ export default function BusyPanel({ className, busy, users, currentUser, api, sa
     <BusyForm users={users} currentUser={currentUser} api={api} save={save} />
 
     <div className="slot-list">
-      {busy.map((slot) => <div className="slot-item" key={slot.id}>
-        {editingId === slot.id ? (
-          <BusyEditForm slot={slot} users={users} isAdmin={isAdmin} api={api} save={save} onClose={() => setEditingId(null)} />
-        ) : (
-          <>
-            <div>
-              <b>{slot.username}</b><br />{formatProposalDateRange(slot)}
-              {slot.repeat && <small>{describeRepeat(slot)}</small>}
-            </div>
-            {canManage(slot) && (
-              <div className="slot-actions">
-                <button type="button" className="secondary action-icon" onClick={() => startEditing(slot.id)} title={t('busy.edit')}><Pencil size={16}/></button>
-                <button type="button" className="icon action-icon" onClick={() => deleteBusy(slot.id)} title={t('busy.delete')}><Trash2 size={16}/></button>
+      {busy.map((slot) => {
+        const date = formatProposalDateRange(slot);
+        const named = { name: slot.username, date };
+
+        return <div className="slot-item" key={slot.id}>
+          {editingId === slot.id ? (
+            <BusyEditForm slot={slot} users={users} isAdmin={isAdmin} api={api} save={save} onClose={() => setEditingId(null)} />
+          ) : (
+            <>
+              <div>
+                <b>{slot.username}</b><br />{date}
+                {slot.repeat && <small>{describeRepeat(slot)}</small>}
               </div>
-            )}
-          </>
-        )}
-      </div>)}
+              {canManage(slot) && (
+                <div className="slot-actions">
+                  <button type="button" className="secondary action-icon" onClick={() => startEditing(slot.id)} title={t('busy.edit')} aria-label={t('busy.editNamed', named)}><Pencil size={16}/></button>
+                  <DeleteButton
+                    title={t('busy.delete')}
+                    label={t('busy.deleteNamed', named)}
+                    question={t(slot.repeat ? 'busy.confirmDeleteRepeating' : 'busy.confirmDelete', named)}
+                    onDelete={() => deleteBusy(slot.id)}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </div>;
+      })}
     </div>
   </aside>;
 }
