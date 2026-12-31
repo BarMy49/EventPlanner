@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_LANGUAGE, setLanguage } from '../i18n.js';
 import { buildBusyPayload, busyDatesFromSlot, describeRepeat, getBusyPeople, newBusyDates } from './busy.js';
 
 const at = (...parts) => new Date(...parts).toISOString();
@@ -28,6 +29,9 @@ describe('busy dates', () => {
     expect(describeRepeat(evening)).toBe('Powtarza się co tydzień (środa), do 01.07.2026');
     expect(describeRepeat({ ...evening, repeat: 'weekdays', repeat_until: null })).toBe('Powtarza się w dni robocze');
     expect(describeRepeat({ ...evening, repeat: null })).toBe('');
+    setLanguage('en');
+    expect(describeRepeat(evening)).toBe('Repeats every week (Wednesday), until 01/07/2026');
+    setLanguage(DEFAULT_LANGUAGE);
   });
 
   it('tells people who are busy all day from those busy for some hours', () => {

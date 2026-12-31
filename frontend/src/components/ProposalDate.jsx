@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react';
-import { voteLabel } from '../utils/calendar.js';
+import { t } from '../i18n.js';
 
 function ResultRow({ kind, label, count, percent }) {
   return <div className="result-row">
@@ -18,25 +18,25 @@ export default function ProposalDate({ date, label, isChosen, canVote, onVote })
     {label && (
       <div className="proposal-date-label">
         <b>{label}</b>
-        {isChosen && <span className="status-pill created">Wybrany</span>}
-        {results && !isChosen && <span>{results.yes_count} za, {results.no_count} przeciw</span>}
+        {isChosen && <span className="status-pill created">{t('votes.chosenDate')}</span>}
+        {results && !isChosen && <span>{t('votes.summary', { yes: results.yes_count, no: results.no_count })}</span>}
       </div>
     )}
-    {canVote && myVote && !label && <p className="proposal-vote-note">Twój głos: {voteLabel(myVote)}</p>}
+    {canVote && myVote && !label && <p className="proposal-vote-note">{t(myVote === 'yes' ? 'votes.votedYes' : 'votes.votedNo')}</p>}
     {canVote && (
       <div className="proposal-votes">
         <button type="button" className={myVote === 'yes' ? 'vote-yes active' : `vote-yes ${label ? 'secondary' : ''}`} onClick={() => onVote('yes')} aria-pressed={myVote === 'yes'}>
-          <Check size={16}/> Za
+          <Check size={16}/> {t('votes.yes')}
         </button>
         <button type="button" className={myVote === 'no' ? 'secondary vote-no active' : 'secondary vote-no'} onClick={() => onVote('no')} aria-pressed={myVote === 'no'}>
-          <X size={16}/> Przeciw
+          <X size={16}/> {t('votes.no')}
         </button>
       </div>
     )}
     {results && (!label || isChosen) && (
       <div className="proposal-results">
-        <ResultRow kind="yes" label="Za" count={results.yes_count} percent={results.yes_percent} />
-        <ResultRow kind="no" label="Przeciw" count={results.no_count} percent={results.no_percent} />
+        <ResultRow kind="yes" label={t('votes.yes')} count={results.yes_count} percent={results.yes_percent} />
+        <ResultRow kind="no" label={t('votes.no')} count={results.no_count} percent={results.no_percent} />
       </div>
     )}
   </div>;

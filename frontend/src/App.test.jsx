@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.jsx';
+import { DEFAULT_LANGUAGE, setLanguage } from './i18n.js';
 
 const ANNA = { id: 2, username: 'anna', is_admin: false };
 let answers;
@@ -8,6 +9,7 @@ let requests;
 
 // Answers like the API: `answers` maps "GET /busy" to a body or to { status, detail }.
 beforeEach(() => {
+  setLanguage(DEFAULT_LANGUAGE);
   localStorage.clear();
   requests = [];
   answers = {
@@ -100,5 +102,50 @@ describe('App', () => {
       expect.arrayContaining(['POST /busy', 'GET /busy']),
     ));
     await waitFor(() => expect(screen.queryByText('Za późno')).toBeNull());
+  });
+
+  describe('language', () => {
+    const choose = (language) => fireEvent.change(screen.getByRole('combobox', { name: /Language/ }), { target: { value: language } });
+    const savedInAccount = () => requests.filter(({ path }) => path === '/users/me/language').map(({ body }) => JSON.parse(body).language);
+
+    it('stays Polish until someone chooses another one, and then follows into the account', async () => {
+      render(<App />);
+      logIn();
+      fireEvent.click(await appShown());
+      await loginShown();
+      expect(savedInAccount()).toEqual([]);
+
+      choose('en');
+      fireEvent.change(screen.getByPlaceholderText('Username'), { target: { value: 'anna' } });
+      fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'password1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+      expect(await screen.findByRole('button', { name: 'Log out' })).toBeTruthy();
+      await waitFor(() => expect(savedInAccount()).toEqual(['en']));
+      expect(requests.at(-1).headers['Accept-Language']).toBe('en');
+
+      choose('pl');
+      expect(await appShown()).toBeTruthy();
+      await waitFor(() => expect(savedInAccount()).toEqual(['en', 'pl']));
+    });
+
+    it('comes from the account on a new device', async () => {
+      answers['GET /users/me'] = { ...ANNA, language: 'en' };
+      render(<App />);
+      logIn();
+      expect(await screen.findByRole('button', { name: 'Log out' })).toBeTruthy();
+      expect(localStorage.getItem('language')).toBe('en');
+      expect(savedInAccount()).toEqual([]);
+    });
+
+    it('chosen on the login page wins over the one in the account', async () => {
+      answers['GET /users/me'] = { ...ANNA, language: 'en' };
+      render(<App />);
+      choose('en');
+      choose('pl');
+      logIn();
+      await appShown();
+      await waitFor(() => expect(savedInAccount()).toEqual(['pl']));
+      expect(screen.getByRole('button', { name: 'Wyloguj' })).toBeTruthy();
+    });
   });
 });

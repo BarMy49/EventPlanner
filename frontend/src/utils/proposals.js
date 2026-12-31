@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 import { busyDatesFromSlot, newBusyDates } from './busy.js';
 import { addDays, buildDateRange, formatDate, formatTime, fromDateInputValue, toDateInputValue } from './calendar.js';
 
@@ -26,10 +27,10 @@ export function toDateTimeInputValue(time) {
 export function buildProposalPayload({ title, dates, isAllDay, deadline, participantIds, createdAt }) {
   const cleanTitle = title.trim();
   if (!cleanTitle) {
-    throw new Error('Podaj nazwę wydarzenia.');
+    throw new Error(t('events.errors.noName'));
   }
   if (participantIds.length === 0) {
-    throw new Error('Wybierz co najmniej jednego uczestnika wydarzenia.');
+    throw new Error(t('events.errors.noParticipants'));
   }
 
   const now = new Date();
@@ -37,15 +38,15 @@ export function buildProposalPayload({ title, dates, isAllDay, deadline, partici
   const firstStart = new Date(ranges.map((range) => range.start_time).sort()[0]);
   const firstEnd = new Date(ranges.map((range) => range.end_time).sort()[0]);
   if (firstEnd <= now) {
-    throw new Error('Termin wydarzenia nie może być w przeszłości.');
+    throw new Error(t('events.errors.inThePast'));
   }
   if (deadline && new Date(deadline) > firstEnd) {
-    throw new Error('Głosowanie musi się skończyć przed końcem pierwszego terminu.');
+    throw new Error(t('events.errors.deadlineTooLate'));
   }
   // Mirrors voting_ends_at() in the API.
   const defaultEnd = new Date(createdAt || now) < firstStart ? firstStart : firstEnd;
   if ((deadline ? new Date(deadline) : defaultEnd) <= now) {
-    throw new Error('Głosowanie byłoby już zakończone. Ustaw późniejszy koniec głosowania albo późniejszy termin.');
+    throw new Error(t('events.errors.votingAlreadyOver'));
   }
 
   return {
@@ -64,12 +65,4 @@ export function formatDateTime(time) {
 
 export function formatNames(users) {
   return users.map((user) => user.username).join(', ');
-}
-
-// "1 termin", "2 terminy", "5 terminów"
-export function formatDateCount(count) {
-  if (count === 1) return '1 termin';
-  const lastDigit = count % 10;
-  const isFew = lastDigit >= 2 && lastDigit <= 4 && !(count % 100 >= 12 && count % 100 <= 14);
-  return `${count} ${isFew ? 'terminy' : 'terminów'}`;
 }

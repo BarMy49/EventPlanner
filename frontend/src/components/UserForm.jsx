@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
+import { t } from '../i18n.js';
 
 export default function UserForm({ groups, api, save }) {
   const [username, setUsername] = useState('');
@@ -25,18 +26,18 @@ export default function UserForm({ groups, api, save }) {
 
   return <form onSubmit={createUser} className="user-form">
     <label>
-      Nazwa
+      {t('common.name')}
       <input
         value={username}
         onChange={e => setUsername(e.target.value)}
-        placeholder="Nazwa użytkownika"
+        placeholder={t('auth.username')}
         minLength={3}
         maxLength={80}
         required
       />
     </label>
     <label>
-      Hasło
+      {t('auth.password')}
       <input
         type="password"
         value={password}
@@ -48,16 +49,16 @@ export default function UserForm({ groups, api, save }) {
       />
     </label>
     <label>
-      Grupa
+      {t('users.group')}
       <select value={groupId} onChange={e => setChosenGroupId(e.target.value)}>
         {groups.map((group) => <option value={group.id} key={group.id}>{group.name}</option>)}
-        <option value="">Bez grupy</option>
+        <option value="">{t('users.noGroup')}</option>
       </select>
     </label>
     <label className="checkbox-label">
       <input type="checkbox" checked={isAdmin} onChange={e => setIsAdmin(e.target.checked)} />
-      Admin
+      {t('common.admin')}
     </label>
-    <button><Plus size={18}/> Dodaj użytkownika</button>
+    <button><Plus size={18}/> {t('users.add')}</button>
   </form>;
 }

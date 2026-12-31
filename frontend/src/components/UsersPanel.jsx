@@ -5,8 +5,9 @@ import ChangePasswordForm from './ChangePasswordForm.jsx';
 import CopyLink from './CopyLink.jsx';
 import UserEditForm from './UserEditForm.jsx';
 import UserForm from './UserForm.jsx';
+import { dateFormatter, t } from '../i18n.js';
 
-const EXPIRY_FORMATTER = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'short', timeStyle: 'short' });
+const EXPIRY_FORMATTER = dateFormatter({ dateStyle: 'short', timeStyle: 'short' });
 
 export default function UsersPanel({ className, users, groups, currentUser, onChangePassword, api, save, setMessage }) {
   const [editingId, setEditingId] = useState(null);
@@ -30,7 +31,7 @@ export default function UsersPanel({ className, users, groups, currentUser, onCh
 
   function groupNames(user) {
     const names = groups.filter((group) => group.members.some((member) => member.id === user.id)).map((group) => group.name);
-    return names.join(', ') || 'Bez grupy';
+    return names.join(', ') || t('users.noGroup');
   }
 
   function deleteUser(id) {
@@ -56,14 +57,14 @@ export default function UsersPanel({ className, users, groups, currentUser, onCh
                 <div className="user-summary">
                   <div>
                     <b>{user.username}</b>
-                    {isCurrentUser && <small>To Ty</small>}
+                    {isCurrentUser && <small>{t('users.you')}</small>}
                     <small>{groupNames(user)}</small>
                   </div>
-                  {user.is_admin && <span className="role-pill">Admin</span>}
+                  {user.is_admin && <span className="role-pill">{t('common.admin')}</span>}
                 </div>
                 {isCurrentUser && !changingPassword && (
                   <div className="user-actions">
-                    <button type="button" className="secondary" onClick={() => setChangingPassword(true)}><KeyRound size={16}/> Zmień hasło</button>
+                    <button type="button" className="secondary" onClick={() => setChangingPassword(true)}><KeyRound size={16}/> {t('passwords.change')}</button>
                   </div>
                 )}
                 {isCurrentUser && changingPassword && (
@@ -71,23 +72,23 @@ export default function UsersPanel({ className, users, groups, currentUser, onCh
                 )}
                 {resetLink?.userId === user.id && (
                   <div className="reset-link">
-                    <CopyLink label="Link do ustawienia nowego hasła" link={resetLink.link} />
-                    <p>Wyślij go osobie {user.username}. Działa raz, do {EXPIRY_FORMATTER.format(resetLink.expiresAt)}.</p>
+                    <CopyLink label={t('users.resetLink')} link={resetLink.link} />
+                    <p>{t('users.resetLinkHelp', { name: user.username, date: EXPIRY_FORMATTER.format(resetLink.expiresAt) })}</p>
                   </div>
                 )}
                 {isAdmin && !isCurrentUser && (
                   <div className="user-actions">
-                    <button type="button" className="secondary action-icon" onClick={() => createResetLink(user)} title="Utwórz link do zmiany hasła" aria-label={`Utwórz link do zmiany hasła dla ${user.username}`}>
+                    <button type="button" className="secondary action-icon" onClick={() => createResetLink(user)} title={t('users.createResetLink')} aria-label={t('users.createResetLinkFor', { name: user.username })}>
                       <KeyRound size={16}/>
                     </button>
-                    <button type="button" className="secondary action-icon" onClick={() => startEditing(user.id)} title="Edytuj użytkownika">
+                    <button type="button" className="secondary action-icon" onClick={() => startEditing(user.id)} title={t('users.edit')}>
                       <Pencil size={16}/>
                     </button>
                     <button
                       type="button"
                       className="icon action-icon"
                       onClick={() => deleteUser(user.id)}
-                      title="Usuń użytkownika"
+                      title={t('users.delete')}
                     >
                       <Trash2 size={16}/>
                     </button>

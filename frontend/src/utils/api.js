@@ -1,3 +1,5 @@
+import { getLanguage, t } from '../i18n.js';
+
 export const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 export function authHeaders(token) {
@@ -7,14 +9,11 @@ export function authHeaders(token) {
 export function formatApiError(err) {
   if (Array.isArray(err.detail)) {
     return err.detail
-      .map((detail) => {
-        const field = Array.isArray(detail.loc) ? detail.loc[detail.loc.length - 1] : '';
-        return field ? `${field}: ${detail.msg}` : detail.msg;
-      })
+      .map((detail) => detail.msg)
       .join(' ');
   }
 
-  return err.detail || err.message || 'Błąd API';
+  return err.detail || err.message || t('common.apiError');
 }
 
 // Sends `json` as a JSON body. Any other body, such as a form, goes in `body`.
@@ -22,6 +21,8 @@ export async function request(path, { token, json, headers, ...options } = {}) {
   const init = {
     ...options,
     headers: {
+      // The API answers with messages in this language.
+      'Accept-Language': getLanguage(),
       ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? authHeaders(token) : {}),
       ...headers,
